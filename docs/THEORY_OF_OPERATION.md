@@ -58,6 +58,7 @@ templates/email/   email bodies: <name>.txt (plain) + <name>.html
 static/            app.css, app.js (time, editor, photo upload), scanner.js, icon.svg, vendor/zxing
 migrations/        YYYY-MM-DD-NNNNNN_name/{up,down}.sql
 scripts/           setup.sh, init_db.sh, migrate.sh
+deploy/            greenhouse-tracker.service (systemd unit)
 tests/             flow.rs (main end-to-end), oauth.rs (mock OIDC provider), verify.rs (email verification)
 ```
 
@@ -312,6 +313,13 @@ rendered with `|safe`.
 
 ## 14. Operations
 
+* Shutdown: `main.rs::shutdown_signal()` waits for Ctrl-C (SIGINT) or
+  SIGTERM, and Axum's graceful shutdown then drains in-flight requests. A
+  watchdog exits the process after `SHUTDOWN_GRACE_SECS` (30) if requests
+  are still running. `deploy/greenhouse-tracker.service` is a systemd unit
+  (`TimeoutStopSec=40` covers the grace period). Background verification
+  emails that are still being sent at shutdown may be lost; the user can
+  press Resend.
 * Migrations run automatically at startup (`AUTO_MIGRATE=true`). To run them
   by hand, use `greenhouse-tracker migrate` or `scripts/migrate.sh run`
   (which takes a backup first).
@@ -339,6 +347,7 @@ Done (v0.1):
 - [x] Admin user list (grant/revoke admin); CLI commands make-admin, create-user and migrate
 - [x] Diesel migrations and scripts; end-to-end tests
 - [x] v0.1.1: more prominent scan button; barcodes detected automatically in attached photos
+- [x] v0.2.3: clean shutdown on SIGTERM as well as Ctrl-C; systemd unit in `deploy/`
 - [x] v0.2.2: startup log shows BASE_URL and warns when it is still localhost (emailed links would not work)
 - [x] v0.2.1: SMTP hard timeout and error hints (fixes "Gateway Timeout" on Resend), `test-email` command,
       TLS inferred from the port, fatal error on a malformed `.env`, background send at sign-up, scripts no longer source `.env`

@@ -115,11 +115,50 @@ async fn serve(config: Config) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(&bind).await?;
     tracing::info!("listening on http://{}", listener.local_addr()?);
     axum::serve(listener, app)
-        .with_graceful_shutdown(async {
-            tokio::signal::ctrl_c().await.ok();
-        })
+        .with_graceful_shutdown(shutdown_signal())
         .await?;
+    tracing::info!("shut down cleanly");
     Ok(())
+}
+
+/// How long in-flight requests get to finish after a shutdown signal.
+const SHUTDOWN_GRACE_SECS: u64 = 30;
+
+/// Resolves on Ctrl-C (SIGINT) or SIGTERM, which is what `systemctl stop`,
+/// `docker stop` and `kill <pid>` send. The server then stops accepting
+/// connections and lets requests in progress finish. If they have not
+/// finished after SHUTDOWN_GRACE_SECS, the process exits anyway.
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        tokio::signal::ctrl_c().await.ok();
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut s) => {
+                s.recv().await;
+            }
+            Err(e) => {
+                tracing::warn!("cannot listen for SIGTERM: {e}");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    let which = tokio::select! {
+        _ = ctrl_c => "Ctrl-C",
+        _ = terminate => "SIGTERM",
+    };
+    tracing::info!(
+        "{which} received: finishing requests in progress (up to {SHUTDOWN_GRACE_SECS}s), then exiting"
+    );
+    tokio::spawn(async {
+        tokio::time::sleep(std::time::Duration::from_secs(SHUTDOWN_GRACE_SECS)).await;
+        tracing::warn!("requests still running after {SHUTDOWN_GRACE_SECS}s; exiting anyway");
+        std::process::exit(1);
+    });
 }
 
 /// Check the SMTP settings step by step and send one test email.

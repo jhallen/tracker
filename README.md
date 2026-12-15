@@ -287,11 +287,51 @@ settings and sends a test message.
 cargo build --release
 ```
 
-Copy `target/release/greenhouse-tracker`, the `static/` directory and a `.env`
-to the server. Set `STATIC_DIR` to the path of `static/`, then run the binary
-under systemd or similar. Templates and migrations are compiled into the
-binary. To back up, copy the SQLite file (use `sqlite3 db ".backup file"` while
-the server is running) and the `uploads/` directory.
+Copy these to the server, for example into `/opt/greenhouse-tracker/`:
+- `target/release/greenhouse-tracker`
+- the `static/` directory
+- a `.env`
+
+Templates and migrations are compiled into the binary. To back up, copy the
+SQLite file (use `sqlite3 db ".backup file"` while the server is running)
+and the `uploads/` directory.
+
+### Running as a service (start, stop, restart)
+
+`deploy/greenhouse-tracker.service` is a ready-made systemd unit. Edit the
+user and paths in it, then:
+
+```bash
+sudo cp deploy/greenhouse-tracker.service /etc/systemd/system/
+```
+
+```bash
+sudo systemctl daemon-reload
+```
+
+```bash
+sudo systemctl enable --now greenhouse-tracker
+```
+
+`enable --now` starts the service and also starts it at every boot. After
+that:
+
+| Task | Command |
+|---|---|
+| Stop | `sudo systemctl stop greenhouse-tracker` |
+| Start | `sudo systemctl start greenhouse-tracker` |
+| Restart (after editing `.env` or upgrading the binary) | `sudo systemctl restart greenhouse-tracker` |
+| Status | `systemctl status greenhouse-tracker` |
+| Follow the log | `journalctl -u greenhouse-tracker -f` |
+
+### Shutting down
+
+The server shuts down cleanly on **Ctrl-C** (when running in a terminal)
+and on **SIGTERM**, which is what `systemctl stop`, `docker stop` and
+`kill <pid>` send. On either signal it stops accepting new connections,
+lets requests in progress finish (up to 30 seconds), logs
+`shut down cleanly` and exits. Avoid `kill -9`. Even that won't corrupt the
+SQLite database, but it cuts off any upload or email in progress.
 
 ## Third-party code
 
