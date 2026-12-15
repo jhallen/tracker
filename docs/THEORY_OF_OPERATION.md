@@ -339,6 +339,8 @@ Done (v0.1):
 - [x] Admin user list (grant/revoke admin); CLI commands make-admin, create-user and migrate
 - [x] Diesel migrations and scripts; end-to-end tests
 - [x] v0.1.1: more prominent scan button; barcodes detected automatically in attached photos
+- [x] v0.2.1: SMTP hard timeout and error hints (fixes "Gateway Timeout" on Resend), `test-email` command,
+      TLS inferred from the port, fatal error on a malformed `.env`, background send at sign-up, scripts no longer source `.env`
 - [x] v0.2: email is the username, separate display name; SMTP mailer; email verification with link, resend button and status display (§16)
 
 Ideas / next steps:
@@ -369,7 +371,29 @@ variants:
   messages with `state.mailer.sent()`.
 
 `Mailer::send()` returns `Err(String)` when delivery fails, and callers
-decide whether to show the error. To add a new kind of email, add
+decide whether to show the error. `explain_smtp_error()` adds a hint about
+what to check (timeout, rejected login, TLS failure, connection refused).
+
+**Timeouts:** every SMTP operation is wrapped in `tokio::time::timeout`
+(`SMTP_TIMEOUT_SECS`, default 15) *in addition to* lettre's own timeout.
+lettre's timeout does not cover a server that accepts the TCP connection
+but never sends its greeting. That is exactly what happens with STARTTLS
+against port 465, and it once hung the Resend request until the reverse
+proxy returned "504 Gateway Timeout". When `SMTP_SECURITY` is unset it is
+inferred from the port (465 → tls, otherwise starttls), and an obvious
+mismatch is logged as a warning at startup. The startup log also has an
+`email: …` line describing the settings in use (without the password).
+
+**Diagnosis:** `greenhouse-tracker test-email <addr>` prints the settings,
+runs `test_connection()` (connect and log in), then sends a message.
+
+**.env parsing:** `main.rs` exits with an error if `.env` fails to parse.
+dotenvy stops at the first bad line, so ignoring the error would silently
+drop every later setting. Remember that dotenvy expands `$VAR` in unquoted
+and double-quoted values, so secrets belong in single quotes. The shell
+scripts do not `source` `.env`; they read the few keys they need with
+`env_get` (grep/sed), so a password containing `&`, `;` or backticks is
+never executed. To add a new kind of email, add
 `templates/email/<name>.txt` and `.html` with Askama structs (see
 `auth/verify.rs`) and call `state.mailer.send(OutgoingEmail{..})`.
 
@@ -380,6 +404,10 @@ decide whether to show the error. To add a new kind of email, add
      address, for example Microsoft;
    - when the user presses **Resend** (`POST /profile/resend-verification`).
 
+   At sign-up the send runs in a background task when SMTP is configured,
+   so a slow mail server never delays sign-up; Resend waits for the result
+   so it can report it. Admins see the specific failure reason, while other
+   users get a generic message.
    It refuses if the user is already verified or if the last email was sent
    less than `RESEND_COOLDOWN_SECS` (60) ago. Otherwise it stores
    `sha256(token)` with `expires_at = now + 48h` and emails

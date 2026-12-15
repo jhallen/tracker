@@ -16,7 +16,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-[ -f .env ] && set -a && . ./.env && set +a
+# Read only the settings this script needs. Sourcing .env with bash would
+# break on (or run!) passwords containing characters like $ & ; or backticks.
+env_get() {
+  [ -f .env ] || return 0
+  grep -E "^[[:space:]]*$1[[:space:]]*=" .env | tail -n 1 \
+    | sed -E "s/^[^=]*=[[:space:]]*//; s/[[:space:]]+#.*$//; s/^\"(.*)\"$/\1/; s/^'(.*)'$/\1/"
+}
+export DATABASE_URL="${DATABASE_URL:-$(env_get DATABASE_URL)}"
 export DATABASE_URL="${DATABASE_URL:-greenhouse.db}"
 
 need_diesel() {

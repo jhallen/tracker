@@ -108,7 +108,7 @@ so it opens full-screen like an app.
 | `ALLOW_REGISTRATION` | `true` | allow self sign-up (password and OAuth) |
 | `AUTO_MIGRATE` | `true` | apply pending migrations when the server starts |
 | `STATIC_DIR` | `<crate>/static` | location of CSS/JS (set this when deploying the binary elsewhere) |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` | unset | outgoing email; see *Email* below |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM`, `SMTP_TIMEOUT_SECS` | unset / 15 s | outgoing email; see *Email* below |
 | `RUST_LOG` | `greenhouse_tracker=info,tower_http=info` | log filter |
 
 ## Email (address verification)
@@ -141,6 +141,34 @@ SMTP_USERNAME=greenhouse@yourdomain.com
 SMTP_PASSWORD=<app password>
 MAIL_FROM="Greenhouse Maintenance <greenhouse@yourdomain.com>"
 ```
+
+### Checking the email settings
+
+Run this on the server (from the directory containing `.env`):
+
+```bash
+cargo run --release -- test-email you@example.com
+```
+
+It prints the settings it read (the password only as a length and its first
+and last characters), connects and logs in to the mail server, then sends a
+test message. If a step fails, it says what to check. The server's startup
+log also has an `email: SMTP host:port (security) …` line.
+
+Common problems:
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| "no answer from the mail server within 15s" (formerly a *gateway timeout*) | `SMTP_SECURITY` doesn't match the port, or the hosting provider blocks outgoing SMTP | Use 465 with `tls`, or 587 with `starttls`. Leaving `SMTP_SECURITY` empty picks the right one from the port. Many cloud hosts block ports 25, 465 and 587; use your mail provider's alternative port (e.g. 2525) or an HTTP-based service |
+| "rejected the username or password" | Wrong password, or the password was altered by `.env` parsing | Gmail and Microsoft 365 need an *app password*. Put passwords in **single quotes** if they contain `$`, `#`, spaces, quotes or `\` |
+| Server exits with "Error in .env" | A value with a space (or another special character) isn't quoted | Quote it as shown in the message |
+
+**Quoting in `.env`:** use single quotes for any value containing a space,
+`$`, `#`, a quote or a backslash, for example
+`SMTP_PASSWORD='Gr33n$house #1'`. Without quotes (and also inside double
+quotes), `$name` is replaced by the value of another variable, so
+`Gr33n$house` silently becomes `Gr33n`. Plain values such as host names,
+ports and simple usernames need no quotes.
 
 **Without SMTP the app still works.** Each email is written to the server log
 instead of being sent, including the verification link, which you can copy
@@ -240,9 +268,14 @@ cargo test
 cargo run -- create-user tech@example.com "Pat Tech"
 ```
 
+```bash
+cargo run -- test-email you@example.com
+```
+
 `cargo test` runs the end-to-end tests: registration, issues, conversation,
 photos and OAuth against a mock provider. `create-user` creates a password
-account and reads the password from stdin.
+account and reads the password from stdin. `test-email` checks the SMTP
+settings and sends a test message.
 
 ## Deploying
 

@@ -221,14 +221,13 @@ pub async fn resend_verification(
             )
             .await
         }
-        SendOutcome::Failed(_) => {
-            profile_page(
-                &state,
-                user.id,
-                Some("The verification email could not be sent. Please try again later or tell an administrator.".into()),
-                None,
-            )
-            .await
+        SendOutcome::Failed(reason) => {
+            let msg = if user.is_admin {
+                format!("The verification email could not be sent: {reason} (Run `greenhouse-tracker test-email <address>` on the server for a step-by-step check.)")
+            } else {
+                "The verification email could not be sent. Please try again later or tell an administrator.".into()
+            };
+            profile_page(&state, user.id, Some(msg), None).await
         }
     }
 }
