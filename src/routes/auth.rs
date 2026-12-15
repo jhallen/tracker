@@ -423,11 +423,20 @@ async fn resolve_identity(
 
 /// Send the verification email after sign-up. Failures are logged, not
 /// shown: the account works anyway and the user can resend from Profile.
+/// With real SMTP the send runs in the background so a slow mail server
+/// never delays sign-up.
 async fn send_verification_logged(state: &AppState, user_id: i32) {
-    match verify::send_verification(state, user_id).await {
-        Ok(SendOutcome::Failed(e)) => tracing::warn!("verification email for user {user_id} failed: {e}"),
-        Err(e) => tracing::warn!("verification email for user {user_id} failed: {e}"),
-        Ok(_) => {}
+    async fn send(state: AppState, user_id: i32) {
+        match verify::send_verification(&state, user_id).await {
+            Ok(SendOutcome::Failed(e)) => tracing::warn!("verification email for user {user_id} failed: {e}"),
+            Err(e) => tracing::warn!("verification email for user {user_id} failed: {e}"),
+            Ok(_) => {}
+        }
+    }
+    if state.mailer.delivers() {
+        tokio::spawn(send(state.clone(), user_id));
+    } else {
+        send(state.clone(), user_id).await;
     }
 }
 

@@ -38,9 +38,13 @@ pub enum MailConfig {
     Smtp {
         host: String,
         port: Option<u16>,
-        /// `starttls` (default, port 587), `tls` (implicit TLS, port 465)
-        /// or `none` (plain, for a local relay or a test catcher like Mailpit).
+        /// `starttls` (port 587), `tls` (implicit TLS, port 465) or `none`
+        /// (plain, for a local relay or a test catcher like Mailpit). When
+        /// unset it is inferred from the port: 465 → tls, otherwise starttls.
         security: String,
+        /// Give up on the SMTP server after this many seconds, so a bad
+        /// host/port shows an error instead of hanging the web request.
+        timeout_secs: u64,
         username: Option<String>,
         password: Option<String>,
         from: String,
@@ -59,7 +63,12 @@ impl MailConfig {
         MailConfig::Smtp {
             host,
             port: var("SMTP_PORT").and_then(|p| p.parse().ok()),
-            security: var("SMTP_SECURITY").unwrap_or_else(|| "starttls".into()).to_ascii_lowercase(),
+            security: var("SMTP_SECURITY")
+                .map(|s| s.to_ascii_lowercase())
+                .unwrap_or_else(|| {
+                    if var("SMTP_PORT").as_deref() == Some("465") { "tls" } else { "starttls" }.into()
+                }),
+            timeout_secs: var("SMTP_TIMEOUT_SECS").and_then(|v| v.parse().ok()).unwrap_or(15),
             username: var("SMTP_USERNAME"),
             password: var("SMTP_PASSWORD"),
             from: var("MAIL_FROM")
