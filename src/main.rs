@@ -98,6 +98,14 @@ async fn serve(config: Config) -> anyhow::Result<()> {
     let bind = config.bind_addr.clone();
     let providers: Vec<_> = config.oauth_providers.iter().map(|p| p.slug()).collect();
     let state = AppState::new(config)?;
+    tracing::info!("public address (BASE_URL): {}", state.config.base_url);
+    if state.config.base_url.contains("localhost") || state.config.base_url.contains("127.0.0.1") {
+        tracing::warn!(
+            "BASE_URL is {}: links in emails and OAuth redirects will only work on this machine. \
+             Set BASE_URL in .env to the address people use, e.g. https://tracker.example.com",
+            state.config.base_url
+        );
+    }
     tracing::info!("email: {}", state.mailer.describe());
     tracing::info!(
         "OAuth providers enabled: {}",
@@ -131,6 +139,7 @@ async fn test_email(config: &Config, to: &str) -> anyhow::Result<()> {
     }
     let mailer = Mailer::from_config(&config.mail)?;
     println!("Email settings: {}", mailer.describe());
+    println!("Links in emails will start with BASE_URL: {}", config.base_url);
     if !mailer.delivers() {
         println!("Set SMTP_HOST (and the other SMTP_* values) in .env to send real email.");
         return Ok(());

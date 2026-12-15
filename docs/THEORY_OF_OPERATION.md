@@ -339,6 +339,7 @@ Done (v0.1):
 - [x] Admin user list (grant/revoke admin); CLI commands make-admin, create-user and migrate
 - [x] Diesel migrations and scripts; end-to-end tests
 - [x] v0.1.1: more prominent scan button; barcodes detected automatically in attached photos
+- [x] v0.2.2: startup log shows BASE_URL and warns when it is still localhost (emailed links would not work)
 - [x] v0.2.1: SMTP hard timeout and error hints (fixes "Gateway Timeout" on Resend), `test-email` command,
       TLS inferred from the port, fatal error on a malformed `.env`, background send at sign-up, scripts no longer source `.env`
 - [x] v0.2: email is the username, separate display name; SMTP mailer; email verification with link, resend button and status display (§16)

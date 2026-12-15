@@ -177,8 +177,12 @@ from the log during development. For local testing with a real inbox UI, run
 `SMTP_PORT=1025` and `SMTP_SECURITY=none`. Mailpit shows its inbox at
 http://localhost:8025.
 
-Make sure `BASE_URL` is the address people actually use, because the
-emailed links are built from it.
+**Set `BASE_URL`** to the address people actually use, for example
+`BASE_URL=https://tracker.example.com`. The emailed links are built from
+it. If it is left at the default `http://localhost:8080`, the links only
+work on the server itself. The server logs a warning at startup when
+`BASE_URL` still points at localhost. After changing it, restart the server
+and use **Resend** to get a link with the new address.
 
 ## Sign-in providers (OAuth)
 
