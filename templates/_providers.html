@@ -2,7 +2,7 @@
 <div class="divider"><span>or</span></div>
 <div class="providers">
   {% for p in providers %}
-  <a class="btn provider provider-{{ p.slug }}" href="/auth/{{ p.slug }}/start">{{ provider_verb }} with {{ p.name }}</a>
+  <a class="btn provider provider-{{ p.slug }}" href="/auth/{{ p.slug }}/start{% if !next.is_empty() %}?next={{ next|urlencode }}{% endif %}">{{ provider_verb }} with {{ p.name }}</a>
   {% endfor %}
 </div>
 {% endif %}

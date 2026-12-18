@@ -38,6 +38,14 @@ diesel::table! {
 }
 
 diesel::table! {
+    issue_watchers (issue_id, user_id) {
+        issue_id -> Integer,
+        user_id -> Integer,
+        created_at -> Timestamp,
+    }
+}
+
+diesel::table! {
     issues (id) {
         id -> Integer,
         title -> Text,
@@ -95,6 +103,7 @@ diesel::table! {
         is_admin -> Bool,
         created_at -> Timestamp,
         email_verified_at -> Nullable<Timestamp>,
+        notify_by_email -> Bool,
     }
 }
 
@@ -104,6 +113,8 @@ diesel::joinable!(attachments -> users (uploader_id));
 diesel::joinable!(comments -> issues (issue_id));
 diesel::joinable!(comments -> users (author_id));
 diesel::joinable!(email_verifications -> users (user_id));
+diesel::joinable!(issue_watchers -> issues (issue_id));
+diesel::joinable!(issue_watchers -> users (user_id));
 diesel::joinable!(oauth_identities -> users (user_id));
 diesel::joinable!(password_resets -> users (user_id));
 diesel::joinable!(sessions -> users (user_id));
@@ -112,6 +123,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     attachments,
     comments,
     email_verifications,
+    issue_watchers,
     issues,
     oauth_identities,
     password_resets,

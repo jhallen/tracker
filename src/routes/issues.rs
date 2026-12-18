@@ -20,10 +20,11 @@ use crate::{
     error::AppError,
     models::{
         Attachment, COMMENT_KINDS, Comment, Issue, IssueState, NewAttachment, NewComment,
-        NewIssue, PRIORITIES, User,
+        NewIssue, NewIssueWatcher, PRIORITIES, User,
     },
+    notify::{self, Change, IssueUpdate},
     sanitize::{clean_rich_text, is_blank_html, opt},
-    schema::{attachments, comments, issues, users},
+    schema::{attachments, comments, issue_watchers, issues, users},
     uploads,
     views::*,
 };
@@ -135,7 +136,7 @@ pub async fn dashboard(
     CurrentUser(user): CurrentUser,
 ) -> Result<Response, AppError> {
     let uid = user.id;
-    let (assigned, submitted, unassigned) = db::run(&state.pool, move |conn| {
+    let (assigned, submitted, unassigned, watching) = db::run(&state.pool, move |conn| {
         let assigned = issues::table
             .filter(issues::assignee_id.eq(uid))
             .filter(issues::state.ne("closed"))
@@ -156,10 +157,19 @@ pub async fn dashboard(
             .limit(50)
             .select(Issue::as_select())
             .load(conn)?;
+        let watching = issues::table
+            .inner_join(issue_watchers::table)
+            .filter(issue_watchers::user_id.eq(uid))
+            .filter(issues::state.ne("closed"))
+            .order(issues::updated_at.desc())
+            .limit(LIST_LIMIT)
+            .select(Issue::as_select())
+            .load(conn)?;
         Ok((
             to_rows(conn, assigned, uid)?,
             to_rows(conn, submitted, uid)?,
             to_rows(conn, unassigned, uid)?,
+            to_rows(conn, watching, uid)?,
         ))
     })
     .await?;
@@ -168,6 +178,7 @@ pub async fn dashboard(
         assigned,
         submitted,
         unassigned,
+        watching,
     })
 }
 
@@ -210,6 +221,15 @@ pub async fn list(
         match sc.as_str() {
             "mine" => sel = sel.filter(issues::submitter_id.eq(uid)),
             "assigned" => sel = sel.filter(issues::assignee_id.eq(uid)),
+            "watching" => {
+                sel = sel.filter(
+                    issues::id.eq_any(
+                        issue_watchers::table
+                            .filter(issue_watchers::user_id.eq(uid))
+                            .select(issue_watchers::issue_id),
+                    ),
+                )
+            }
             _ => {}
         }
         let list = sel.order(issues::updated_at.desc()).limit(LIST_LIMIT).load(conn)?;
@@ -346,7 +366,15 @@ pub async fn create(
         .await
     };
     match result {
-        Ok(id) => Ok(Redirect::to(&format!("/issues/{id}")).into_response()),
+        Ok(id) => {
+            // Tells an assignee chosen on the form.
+            notify::issue_updated(
+                &state,
+                IssueUpdate { issue_id: id, actor_id: uid, also_notify: vec![], change: Change::Created },
+            )
+            .await;
+            Ok(Redirect::to(&format!("/issues/{id}")).into_response())
+        }
         Err(e) => {
             uploads::discard(&dir, &photo_rows).await;
             Err(e)
@@ -393,6 +421,17 @@ async fn issue_page(
         people.extend(issue.assignee_id);
         let names = user_names(conn, &people)?;
         let users = user_options(conn, issue.assignee_id)?;
+        let watcher_ids: Vec<i32> = issue_watchers::table
+            .filter(issue_watchers::issue_id.eq(id))
+            .order(issue_watchers::created_at.asc())
+            .select(issue_watchers::user_id)
+            .load(conn)?;
+        let watcher_names = user_names(conn, &watcher_ids)?;
+        let watchers: Vec<String> = watcher_ids
+            .iter()
+            .filter_map(|w| watcher_names.get(w).cloned())
+            .collect();
+        let is_watching = watcher_ids.contains(&viewer.id);
 
         let mut issue_photos = Vec::new();
         let mut comment_photos: HashMap<i32, Vec<PhotoView>> = HashMap::new();
@@ -429,6 +468,21 @@ async fn issue_page(
         let participate = can_participate(&viewer, &issue);
         // Assignees usually answer; submitters usually ask.
         let default_kind = if issue.assignee_id == Some(viewer.id) { "response" } else { "question" };
+        let my_role = if issue.submitter_id == viewer.id {
+            "the submitter"
+        } else if issue.assignee_id == Some(viewer.id) {
+            "the assignee"
+        } else {
+            ""
+        };
+        // Why the viewer would not get emails even though they are involved.
+        let email_note = if !viewer.notify_by_email {
+            Some("You've turned off update emails on your profile.")
+        } else if !viewer.email_verified() {
+            Some("Verify your email address on your profile to receive update emails.")
+        } else {
+            None
+        };
         Ok(IssuePage {
             nav: Nav::of(&viewer),
             error,
@@ -440,6 +494,10 @@ async fn issue_page(
             photos: issue_photos,
             comments,
             default_kind: default_kind.into(),
+            watchers,
+            is_watching,
+            my_role: my_role.into(),
+            email_note: email_note.map(str::to_string),
             issue: IssueView {
                 id: issue.id,
                 submitter_name: names.get(&issue.submitter_id).cloned().unwrap_or_default(),
@@ -502,7 +560,11 @@ pub async fn add_comment(
     let dir = state.config.upload_dir.clone();
     let photo_rows = uploads::store_photos(&dir, form.photos, user.id).await?;
     let rows: Vec<NewAttachment> = photo_rows.iter().map(clone_attachment).collect();
+    let photo_count = rows.len();
     let uid = user.id;
+    // Someone who joins the conversation without being the submitter or
+    // assignee (an admin) becomes an interested party.
+    let auto_watch = issue.submitter_id != uid && issue.assignee_id != Some(uid);
     let res = db::run(&state.pool, move |conn| {
         conn.transaction::<_, AppError, _>(|conn| {
             let now = Utc::now().naive_utc();
@@ -528,12 +590,35 @@ pub async fn add_comment(
             diesel::update(issues::table.find(id))
                 .set(issues::updated_at.eq(now))
                 .execute(conn)?;
-            Ok(comment.id)
+            if auto_watch {
+                diesel::insert_or_ignore_into(issue_watchers::table)
+                    .values(NewIssueWatcher { issue_id: id, user_id: uid, created_at: now })
+                    .execute(conn)?;
+            }
+            Ok(comment)
         })
     })
     .await;
     match res {
-        Ok(cid) => Ok(Redirect::to(&format!("/issues/{id}?posted={cid}#c{cid}")).into_response()),
+        Ok(comment) => {
+            let cid = comment.id;
+            notify::issue_updated(
+                &state,
+                IssueUpdate {
+                    issue_id: id,
+                    actor_id: uid,
+                    also_notify: vec![],
+                    change: Change::Comment {
+                        id: cid,
+                        kind: comment.kind,
+                        body_html: comment.body_html,
+                        photos: photo_count,
+                    },
+                },
+            )
+            .await;
+            Ok(Redirect::to(&format!("/issues/{id}?posted={cid}#c{cid}")).into_response())
+        }
         Err(e) => {
             uploads::discard(&dir, &photo_rows).await;
             Err(e)
@@ -617,7 +702,7 @@ pub async fn update(
                 events.push(format!("changed priority from {} to {}.", issue.priority, priority));
             }
             if events.is_empty() {
-                return Ok(Ok(()));
+                return Ok(Ok(None));
             }
             let closed_at = match (old_state, new_state) {
                 (_, IssueState::Closed) if old_state != IssueState::Closed => Some(now),
@@ -633,14 +718,30 @@ pub async fn update(
                     issues::updated_at.eq(now),
                 ))
                 .execute(conn)?;
-            let rows: Vec<NewComment> = events.into_iter().map(|t| event(id, actor.id, t)).collect();
+            let rows: Vec<NewComment> = events.iter().map(|t| event(id, actor.id, t.clone())).collect();
             diesel::insert_into(comments::table).values(&rows).execute(conn)?;
-            Ok(Ok(()))
+            // A removed or replaced assignee hears about it one last time.
+            let former = issue.assignee_id.filter(|old| assignee != Some(*old));
+            Ok(Ok(Some((events, former))))
         })
     })
     .await?;
     match res {
-        Ok(()) => Ok(Redirect::to(&format!("/issues/{id}")).into_response()),
+        Ok(changes) => {
+            if let Some((events, former)) = changes {
+                notify::issue_updated(
+                    &state,
+                    IssueUpdate {
+                        issue_id: id,
+                        actor_id: user.id,
+                        also_notify: former.into_iter().collect(),
+                        change: Change::Events(events),
+                    },
+                )
+                .await;
+            }
+            Ok(Redirect::to(&format!("/issues/{id}")).into_response())
+        }
         Err(msg) => issue_page(&state, &user, id, Some(msg)).await,
     }
 }
@@ -667,13 +768,60 @@ pub async fn take(
                 ))
                 .execute(conn)?;
             diesel::insert_into(comments::table)
-                .values(event(id, uid, "took this request.".to_string()))
+                .values(event(id, uid, TOOK.to_string()))
                 .execute(conn)?;
             Ok(())
         })
     })
     .await?;
+    notify::issue_updated(
+        &state,
+        IssueUpdate {
+            issue_id: id,
+            actor_id: uid,
+            also_notify: vec![],
+            change: Change::Events(vec![TOOK.to_string()]),
+        },
+    )
+    .await;
     Ok(Redirect::to(&format!("/issues/{id}")).into_response())
+}
+
+const TOOK: &str = "took this request.";
+
+// ------------------------------------------------------------ interested parties
+
+/// Become an interested party: get update emails for this issue.
+pub async fn watch(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<i32>,
+) -> Result<Response, AppError> {
+    let uid = user.id;
+    db::run(&state.pool, move |conn| {
+        issues::table.find(id).select(issues::id).first::<i32>(conn)?;
+        diesel::insert_or_ignore_into(issue_watchers::table)
+            .values(NewIssueWatcher { issue_id: id, user_id: uid, created_at: Utc::now().naive_utc() })
+            .execute(conn)?;
+        Ok(())
+    })
+    .await?;
+    Ok(Redirect::to(&format!("/issues/{id}#watchers")).into_response())
+}
+
+/// Stop being an interested party.
+pub async fn unwatch(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<i32>,
+) -> Result<Response, AppError> {
+    let uid = user.id;
+    db::run(&state.pool, move |conn| {
+        diesel::delete(issue_watchers::table.find((id, uid))).execute(conn)?;
+        Ok(())
+    })
+    .await?;
+    Ok(Redirect::to(&format!("/issues/{id}#watchers")).into_response())
 }
 
 // ------------------------------------------------------------ photos

@@ -1,0 +1,25 @@
+<!doctype html>
+<html><body style="font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #1d2a1f; line-height: 1.5;">
+<div style="max-width: 560px; margin: 0 auto; padding: 24px;">
+  <p style="margin: 0 0 4px; font-size: 14px; color: #5f6f61;">Request #{{ v.issue_id }}</p>
+  <h2 style="color: #2f6b3a; margin: 0 0 16px;"><a href="{{ v.link }}" style="color: #2f6b3a; text-decoration: none;">{{ v.title }}</a></h2>
+  <p>Hello {{ v.name }},</p>
+  {% for line in v.summary %}<p style="margin: 0 0 6px;"><strong>{{ line }}</strong></p>{% endfor %}
+  {% if !v.message_html.is_empty() %}
+  <div style="border-left: 4px solid #2f6b3a; background: #f4f7f2; padding: 10px 14px; margin: 12px 0;">{{ v.message_html|safe }}</div>
+  {% endif %}
+  {% if v.photos > 0 %}<p style="font-size: 14px; color: #5f6f61;">📷 {{ v.photos }} photo{% if v.photos != 1 %}s{% endif %} attached. Open the request to see them.</p>{% endif %}
+  <table style="font-size: 14px; margin: 16px 0; border-collapse: collapse;">
+    <tr><td style="color: #5f6f61; padding: 2px 12px 2px 0;">State</td><td><strong>{{ v.state }}</strong></td></tr>
+    <tr><td style="color: #5f6f61; padding: 2px 12px 2px 0;">Assignee</td><td>{{ v.assignee }}</td></tr>
+    <tr><td style="color: #5f6f61; padding: 2px 12px 2px 0;">Priority</td><td>{{ v.priority }}</td></tr>
+    {% if let Some(l) = v.location %}<tr><td style="color: #5f6f61; padding: 2px 12px 2px 0;">Location</td><td>{{ l }}</td></tr>{% endif %}
+  </table>
+  <p style="margin: 24px 0;">
+    <a href="{{ v.link }}" style="background: #2f6b3a; color: #ffffff; padding: 12px 20px; border-radius: 8px; text-decoration: none; font-weight: 600;">Open request #{{ v.issue_id }}</a>
+  </p>
+  <p style="font-size: 13px; color: #5f6f61;">You're getting this email because {{ v.reason }}.
+    To stop, open the request and press "Stop watching" (interested parties), or
+    <a href="{{ v.profile_link }}" style="color: #2f6b3a;">turn off update emails</a> on your profile.</p>
+</div>
+</body></html>

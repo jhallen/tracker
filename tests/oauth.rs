@@ -64,10 +64,14 @@ async fn oidc_sign_up_then_sign_in() {
     let body = String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
     assert!(body.contains("/auth/oidc/start") && body.contains("Log in with Test SSO"));
 
+    let start = ["/auth/oidc/start", "/auth/oidc/start?next=%2Fissues%2F7%3Fcomment%3D2"];
+    let after = ["/", "/issues/7?comment=2"];
     for round in 0..2 {
         let res = app
             .clone()
-            .oneshot(Request::get("/auth/oidc/start").body(Body::empty()).unwrap())
+            // The second round starts from a login page that was sent a
+            // link to an issue (`?next=`) and must end up there.
+            .oneshot(Request::get(start[round]).body(Body::empty()).unwrap())
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::SEE_OTHER);
@@ -101,7 +105,7 @@ async fn oidc_sign_up_then_sign_in() {
             )
             .await
             .unwrap();
-        assert_eq!(res.headers()[header::LOCATION], "/", "round {round}");
+        assert_eq!(res.headers()[header::LOCATION], after[round], "round {round}");
         let session = cookie_named(&res, "gt_session").expect("logged in");
 
         let res = app

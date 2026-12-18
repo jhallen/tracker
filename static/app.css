@@ -204,3 +204,12 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .verify-icon.bad { background: var(--danger-soft); color: var(--danger); }
 .forgot { margin: -.4rem 0 0; text-align: right; font-size: .92rem; }
 .alert p { margin: 0 0 .4rem; } .alert p:last-child { margin-bottom: 0; }
+
+/* Interested parties */
+.watchers h2 { margin: 0; font-size: 1.1rem; }
+.watchers-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+.chips { list-style: none; padding: 0; margin: .75rem 0 .25rem; display: flex; flex-wrap: wrap; gap: .4rem; }
+.chips li { background: var(--primary-soft); color: var(--primary); border-radius: 99px; padding: .15rem .7rem; font-size: .9rem; }
+.watchers p.small { margin: .5rem 0 0; }
+.notify-toggle { display: flex; gap: .6rem; align-items: flex-start; }
+.notify-toggle input { margin-top: .3rem; width: auto; }

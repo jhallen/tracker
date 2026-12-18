@@ -6,6 +6,7 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
 };
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::Utc;
 use diesel::prelude::*;
 use serde::Deserialize;
@@ -38,14 +39,21 @@ pub fn provider_buttons(state: &AppState) -> Vec<ProviderButton> {
         .collect()
 }
 
-fn login_page(state: &AppState, error: Option<String>, email: String) -> LoginPage {
+fn login_page(state: &AppState, error: Option<String>, email: String, next: Option<String>) -> LoginPage {
     LoginPage {
         nav: None,
         error,
         email,
         providers: provider_buttons(state),
         allow_registration: state.config.allow_registration,
+        next: auth::safe_next(next.as_deref()).unwrap_or_default(),
     }
+}
+
+/// `?next=` on the login and sign-up pages.
+#[derive(Deserialize)]
+pub struct NextQuery {
+    next: Option<String>,
 }
 
 // ------------------------------------------------------------ register
@@ -56,14 +64,16 @@ pub struct RegisterForm {
     display_name: String,
     password: String,
     password_confirm: String,
+    next: Option<String>,
 }
 
 pub async fn register_form(
     State(state): State<AppState>,
     MaybeUser(user): MaybeUser,
+    Query(q): Query<NextQuery>,
 ) -> Result<Response, AppError> {
     if user.is_some() {
-        return Ok(Redirect::to("/").into_response());
+        return Ok(Redirect::to(&auth::after_login(q.next.as_deref())).into_response());
     }
     if !state.config.allow_registration {
         return Err(AppError::BadRequest(
@@ -77,6 +87,7 @@ pub async fn register_form(
         display_name: String::new(),
         providers: provider_buttons(&state),
         min_password: MIN_PASSWORD_LEN,
+        next: auth::safe_next(q.next.as_deref()).unwrap_or_default(),
     })
 }
 
@@ -98,6 +109,7 @@ pub async fn register(
             display_name: name.clone(),
             providers: provider_buttons(&state),
             min_password: MIN_PASSWORD_LEN,
+            next: auth::safe_next(form.next.as_deref()).unwrap_or_default(),
         })
     };
     if !email.contains('@') || email.len() > 254 {
@@ -132,7 +144,7 @@ pub async fn register(
     };
     send_verification_logged(&state, user.id).await;
     let cookie = auth::start_session(&state, user.id).await?;
-    Ok((jar.add(cookie), Redirect::to("/")).into_response())
+    Ok((jar.add(cookie), Redirect::to(&auth::after_login(form.next.as_deref()))).into_response())
 }
 
 // ------------------------------------------------------------ login
@@ -141,11 +153,13 @@ pub async fn register(
 pub struct LoginForm {
     email: String,
     password: String,
+    next: Option<String>,
 }
 
 #[derive(Deserialize)]
 pub struct LoginQuery {
     error: Option<String>,
+    next: Option<String>,
 }
 
 pub async fn login_form(
@@ -154,9 +168,9 @@ pub async fn login_form(
     Query(q): Query<LoginQuery>,
 ) -> Result<Response, AppError> {
     if user.is_some() {
-        return Ok(Redirect::to("/").into_response());
+        return Ok(Redirect::to(&auth::after_login(q.next.as_deref())).into_response());
     }
-    render(&login_page(&state, q.error, String::new()))
+    render(&login_page(&state, q.error, String::new(), q.next))
 }
 
 pub async fn login(
@@ -194,12 +208,13 @@ pub async fn login(
     match user {
         Some(u) => {
             let cookie = auth::start_session(&state, u.id).await?;
-            Ok((jar.add(cookie), Redirect::to("/")).into_response())
+            Ok((jar.add(cookie), Redirect::to(&auth::after_login(form.next.as_deref()))).into_response())
         }
         None => render(&login_page(
             &state,
             Some("Incorrect email or password. If you signed up with Google or another provider, use that button instead.".into()),
             email,
+            form.next,
         )),
     }
 }
@@ -219,6 +234,8 @@ pub async fn logout(State(state): State<AppState>, jar: CookieJar) -> Result<Res
 pub struct StartQuery {
     /// `link=1` attaches the identity to the logged-in account.
     link: Option<String>,
+    /// Local page to return to after signing in.
+    next: Option<String>,
 }
 
 pub async fn oauth_start(
@@ -231,9 +248,14 @@ pub async fn oauth_start(
     let csrf_state = auth::random_token();
     let verifier = auth::random_token();
     let mode = if q.link.is_some() { "link" } else { "login" };
+    // The return path is base64url-encoded so it can't contain the '.'
+    // separator.
+    let next = auth::safe_next(q.next.as_deref())
+        .map(|n| URL_SAFE_NO_PAD.encode(n))
+        .unwrap_or_default();
     let cookie = Cookie::build((
         OAUTH_COOKIE,
-        format!("{}.{csrf_state}.{verifier}.{mode}", p.slug()),
+        format!("{}.{csrf_state}.{verifier}.{mode}.{next}", p.slug()),
     ))
     .path("/auth")
     .http_only(true)
@@ -279,7 +301,7 @@ pub async fn oauth_callback(
         .split('.')
         .map(str::to_string)
         .collect();
-    let (Some(code), Some(returned_state), [slug, expected_state, verifier, mode]) =
+    let (Some(code), Some(returned_state), [slug, expected_state, verifier, mode, rest @ ..]) =
         (q.code, q.state, parts.as_slice())
     else {
         return Ok((jar, login_error("Sign-in expired. Please try again.")).into_response());
@@ -287,6 +309,11 @@ pub async fn oauth_callback(
     if slug != p.slug() || &returned_state != expected_state {
         return Ok((jar, login_error("Sign-in could not be verified. Please try again.")).into_response());
     }
+    let next = rest
+        .first()
+        .and_then(|n| URL_SAFE_NO_PAD.decode(n).ok())
+        .and_then(|b| String::from_utf8(b).ok());
+    let destination = auth::after_login(next.as_deref());
 
     let profile = p
         .fetch_profile(&state.http, &state.config.base_url, &code, verifier)
@@ -307,11 +334,11 @@ pub async fn oauth_callback(
                 send_verification_logged(&state, user_id).await;
             }
             let cookie = auth::start_session(&state, user_id).await?;
-            Ok((jar.add(cookie), Redirect::to("/")).into_response())
+            Ok((jar.add(cookie), Redirect::to(&destination)).into_response())
         }
         Outcome::Login(user_id) => {
             let cookie = auth::start_session(&state, user_id).await?;
-            Ok((jar.add(cookie), Redirect::to("/")).into_response())
+            Ok((jar.add(cookie), Redirect::to(&destination)).into_response())
         }
         Outcome::Linked => Ok((jar, Redirect::to("/profile?notice=linked")).into_response()),
         Outcome::Refused(msg) => Ok((jar, login_error(&msg)).into_response()),
