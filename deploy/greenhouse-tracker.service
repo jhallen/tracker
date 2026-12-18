@@ -1,0 +1,47 @@
+# systemd service for the Greenhouse Maintenance Tracker.
+#
+# Install (adjust paths and user first):
+#   sudo cp deploy/greenhouse-tracker.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now greenhouse-tracker
+#
+# Day to day:
+#   sudo systemctl stop greenhouse-tracker      # clean shutdown (SIGTERM)
+#   sudo systemctl start greenhouse-tracker
+#   sudo systemctl restart greenhouse-tracker   # e.g. after editing .env or upgrading
+#   systemctl status greenhouse-tracker
+#   journalctl -u greenhouse-tracker -f         # follow the log
+
+[Unit]
+Description=Greenhouse Maintenance Tracker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Account that owns the database, uploads/ and .env (create it with
+# `sudo useradd --system --home /opt/greenhouse-tracker greenhouse`).
+User=greenhouse
+Group=greenhouse
+# Directory containing .env, static/, the database and uploads/.
+WorkingDirectory=/opt/greenhouse-tracker
+ExecStart=/opt/greenhouse-tracker/greenhouse-tracker serve
+Environment=STATIC_DIR=/opt/greenhouse-tracker/static
+
+# `systemctl stop` sends SIGTERM; the app finishes in-flight requests
+# (up to 30 s) and exits. systemd waits a little longer before forcing it.
+KillSignal=SIGTERM
+TimeoutStopSec=40
+
+Restart=on-failure
+RestartSec=5
+
+# Hardening: the service may only write to its own directory.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/greenhouse-tracker
+
+[Install]
+WantedBy=multi-user.target

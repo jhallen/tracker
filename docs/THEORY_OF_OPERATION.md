@@ -48,17 +48,21 @@ src/
   views.rs         Askama template structs + view models (IssueRow, CommentView, Ts, Nav...)
   auth/mod.rs      password hashing, sessions, CurrentUser/MaybeUser extractors, same_origin_guard
   auth/verify.rs   email verification: send_verification(), confirm(), mark_verified()
+  auth/reset.rs    forgot password: request_reset(), token_status(), complete_reset()
   auth/oauth.rs    ProviderKind, OAuthProvider (endpoints, authorize_url, fetch_profile)
   routes/mod.rs    route table + web manifest
   routes/auth.rs   register, login, logout, OAuth start/callback, identity resolution
   routes/issues.rs dashboard, list/search, new/create, show, comments, update, take, attachment download
+  routes/password.rs /forgot-password and /reset-password pages
   routes/account.rs profile (name, password, linked providers), admin user list
 templates/         base.html + pages; partials start with "_" (_issue_card, _editor, _photos, _providers)
 templates/email/   email bodies: <name>.txt (plain) + <name>.html
 static/            app.css, app.js (time, editor, photo upload), scanner.js, icon.svg, vendor/zxing
 migrations/        YYYY-MM-DD-NNNNNN_name/{up,down}.sql
 scripts/           setup.sh, init_db.sh, migrate.sh
-tests/             flow.rs (main end-to-end), oauth.rs (mock OIDC provider), verify.rs (email verification)
+deploy/            greenhouse-tracker.service (systemd unit)
+tests/             flow.rs (main end-to-end), oauth.rs (mock OIDC provider), verify.rs (email verification),
+                   reset.rs (forgot password)
 ```
 
 ## 4. Data model
@@ -67,6 +71,7 @@ tests/             flow.rs (main end-to-end), oauth.rs (mock OIDC provider), ver
 users(id, email UNIQUE lower-case, display_name, password_hash NULL, is_admin, created_at,
       email_verified_at NULL)
 email_verifications(id, user_id→users, email, token_hash UNIQUE, created_at, expires_at, used_at NULL)
+password_resets(id, user_id→users, token_hash UNIQUE, created_at, expires_at, used_at NULL)
 oauth_identities(id, user_id→users, provider, subject, email, created_at, UNIQUE(provider, subject))
 sessions(id = sha256(cookie token) hex, user_id→users, created_at, expires_at)
 issues(id, title, description_html, location, equipment_code, equipment_code_format,
@@ -312,6 +317,13 @@ rendered with `|safe`.
 
 ## 14. Operations
 
+* Shutdown: `main.rs::shutdown_signal()` waits for Ctrl-C (SIGINT) or
+  SIGTERM, and Axum's graceful shutdown then drains in-flight requests. A
+  watchdog exits the process after `SHUTDOWN_GRACE_SECS` (30) if requests
+  are still running. `deploy/greenhouse-tracker.service` is a systemd unit
+  (`TimeoutStopSec=40` covers the grace period). Background verification
+  emails that are still being sent at shutdown may be lost; the user can
+  press Resend.
 * Migrations run automatically at startup (`AUTO_MIGRATE=true`). To run them
   by hand, use `greenhouse-tracker migrate` or `scripts/migrate.sh run`
   (which takes a backup first).
@@ -339,6 +351,9 @@ Done (v0.1):
 - [x] Admin user list (grant/revoke admin); CLI commands make-admin, create-user and migrate
 - [x] Diesel migrations and scripts; end-to-end tests
 - [x] v0.1.1: more prominent scan button; barcodes detected automatically in attached photos
+- [x] v0.3: "Forgot your password?" with emailed 10-minute single-use links to verified addresses (§17); `set-password` command
+- [x] v0.2.3: clean shutdown on SIGTERM as well as Ctrl-C; systemd unit in `deploy/`
+- [x] v0.2.2: startup log shows BASE_URL and warns when it is still localhost (emailed links would not work)
 - [x] v0.2.1: SMTP hard timeout and error hints (fixes "Gateway Timeout" on Resend), `test-email` command,
       TLS inferred from the port, fatal error on a malformed `.env`, background send at sign-up, scripts no longer source `.env`
 - [x] v0.2: email is the username, separate display name; SMTP mailer; email verification with link, resend button and status display (§16)
@@ -348,7 +363,6 @@ Ideas / next steps:
       a `notification_prefs` setting on users, templates under `templates/email/`, calls from
       `routes/issues.rs` (assign, state change, new comment), and sending only to verified addresses
 - [ ] Rate limiting on `/login` and `/register`
-- [ ] Password reset by email (can reuse the token pattern in `auth/verify.rs`)
 - [ ] Changing the email address (must clear `email_verified_at` and re-verify)
 - [ ] Pagination (lists are capped at 200 rows)
 - [ ] An equipment registry table (barcode, name, location) with auto-filled location after a scan
@@ -439,3 +453,41 @@ never executed. To add a new kind of email, add
 ### Enforcement
 None: an unverified user can use every feature. **Future status-update
 emails should be sent only to users with `email_verified_at IS NOT NULL`.**
+
+## 17. Forgotten passwords (`auth/reset.rs`, `routes/password.rs`)
+
+The flow:
+1. **Request.** The login page links to `GET /forgot-password`, and
+   `app.js` carries over any email already typed. `POST /forgot-password`
+   calls `request_reset()`, which creates a link only when the account
+   exists **and** `email_verified_at` is set, at most once per
+   `COOLDOWN_SECS` (60) per user. The response page is identical in every
+   case (no account enumeration). With real SMTP the work runs in a
+   background task, so response time doesn't reveal anything either. The
+   outcome is only logged.
+2. **Link.** The email contains `<BASE_URL>/reset-password?token=…`. Only
+   `sha256(token)` is stored in `password_resets`, with
+   `expires_at = now + TOKEN_MINUTES` (10).
+3. **Form.** `GET /reset-password` only *checks* the token
+   (`token_status()`) and shows the form, so mail scanners that pre-open
+   links don't use it up. The page is sent with `Cache-Control: no-store`
+   and `Referrer-Policy: same-origin`. **Do not change that to
+   `no-referrer`**: it makes browsers send `Origin: null` on the form
+   post, which `same_origin_guard` rejects (found in browser testing).
+4. **Set the password.** `POST /reset-password` runs `complete_reset()` in
+   one transaction:
+   - check the token again;
+   - set the new Argon2 hash;
+   - mark this link and every other unused link for the user as used;
+   - delete all of the user's sessions.
+
+   The browser then gets a fresh session and lands on
+   `/profile?notice=reset`.
+5. **Failures.** An expired link shows "Link expired"; an unknown or used
+   link shows "Link not valid". Both offer "Send a new reset link".
+
+Users whose address was never verified can't use this. An admin runs
+`greenhouse-tracker set-password <email>`, which also deletes the user's
+sessions. OAuth-only users with a verified address can use the reset to
+add a password to their account.
+

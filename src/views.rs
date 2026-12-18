@@ -230,3 +230,25 @@ pub struct VerifyEmailPage {
     pub heading: String,
     pub message: String,
 }
+
+#[derive(Template)]
+#[template(path = "forgot_password.html")]
+pub struct ForgotPasswordPage {
+    pub nav: Option<Nav>,
+    pub email: String,
+    /// Set after the form is submitted.
+    pub sent_to: Option<String>,
+    pub minutes: i64,
+}
+
+#[derive(Template)]
+#[template(path = "reset_password.html")]
+pub struct ResetPasswordPage {
+    pub nav: Option<Nav>,
+    pub token: String,
+    pub usable: bool,
+    pub expired: bool,
+    pub error: Option<String>,
+    pub min_password: usize,
+    pub minutes: i64,
+}

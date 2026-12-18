@@ -5,6 +5,7 @@
 //! greenhouse-tracker migrate                     apply pending migrations and exit
 //! greenhouse-tracker make-admin <email>          grant admin rights to a user
 //! greenhouse-tracker create-user <email> <name>  create a password user (prompts on stdin)
+//! greenhouse-tracker set-password <email>        set a user's password (prompts on stdin)
 //! greenhouse-tracker test-email <address>        check the SMTP settings and send a test email
 //! ```
 
@@ -84,12 +85,45 @@ async fn main() -> anyhow::Result<()> {
             println!("Created user #{} ({}){}", user.id, user.email, if user.is_admin { " as admin" } else { "" });
             Ok(())
         }
+        Some("set-password") => {
+            // For users who can't use "Forgot password" (address never verified).
+            let email = args.get(1).ok_or_else(|| anyhow::anyhow!("usage: set-password <email>"))?;
+            let mut password = String::new();
+            eprint!("New password: ");
+            std::io::stdin().read_line(&mut password)?;
+            let password = password.trim_end_matches(['\r', '\n']);
+            if password.len() < auth::MIN_PASSWORD_LEN {
+                anyhow::bail!("password must be at least {} characters", auth::MIN_PASSWORD_LEN);
+            }
+            let hash = auth::hash_password(password).map_err(|e| anyhow::anyhow!("{e}"))?;
+            let pool = db::build_pool(&config.database_url)?;
+            let mut conn = pool.get()?;
+            let email = auth::normalize_email(email);
+            let id: i32 = users::table
+                .filter(users::email.eq(&email))
+                .select(users::id)
+                .first(&mut conn)
+                .optional()?
+                .ok_or_else(|| anyhow::anyhow!("no user with email {email}"))?;
+            conn.transaction::<_, diesel::result::Error, _>(|conn| {
+                diesel::update(users::table.find(id))
+                    .set(users::password_hash.eq(Some(hash)))
+                    .execute(conn)?;
+                diesel::delete(
+                    greenhouse_tracker::schema::sessions::table
+                        .filter(greenhouse_tracker::schema::sessions::user_id.eq(id)),
+                )
+                .execute(conn)
+            })?;
+            println!("Password for {email} updated; their existing sessions were logged out.");
+            Ok(())
+        }
         Some("test-email") => {
             let to = args.get(1).ok_or_else(|| anyhow::anyhow!("usage: test-email <address>"))?;
             test_email(&config, to).await
         }
         Some(other) => anyhow::bail!(
-            "unknown command {other:?}; try serve, migrate, make-admin, create-user, test-email"
+            "unknown command {other:?}; try serve, migrate, make-admin, create-user, set-password, test-email"
         ),
     }
 }
@@ -98,6 +132,14 @@ async fn serve(config: Config) -> anyhow::Result<()> {
     let bind = config.bind_addr.clone();
     let providers: Vec<_> = config.oauth_providers.iter().map(|p| p.slug()).collect();
     let state = AppState::new(config)?;
+    tracing::info!("public address (BASE_URL): {}", state.config.base_url);
+    if state.config.base_url.contains("localhost") || state.config.base_url.contains("127.0.0.1") {
+        tracing::warn!(
+            "BASE_URL is {}: links in emails and OAuth redirects will only work on this machine. \
+             Set BASE_URL in .env to the address people use, e.g. https://tracker.example.com",
+            state.config.base_url
+        );
+    }
     tracing::info!("email: {}", state.mailer.describe());
     tracing::info!(
         "OAuth providers enabled: {}",
@@ -107,11 +149,50 @@ async fn serve(config: Config) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(&bind).await?;
     tracing::info!("listening on http://{}", listener.local_addr()?);
     axum::serve(listener, app)
-        .with_graceful_shutdown(async {
-            tokio::signal::ctrl_c().await.ok();
-        })
+        .with_graceful_shutdown(shutdown_signal())
         .await?;
+    tracing::info!("shut down cleanly");
     Ok(())
+}
+
+/// How long in-flight requests get to finish after a shutdown signal.
+const SHUTDOWN_GRACE_SECS: u64 = 30;
+
+/// Resolves on Ctrl-C (SIGINT) or SIGTERM, which is what `systemctl stop`,
+/// `docker stop` and `kill <pid>` send. The server then stops accepting
+/// connections and lets requests in progress finish. If they have not
+/// finished after SHUTDOWN_GRACE_SECS, the process exits anyway.
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        tokio::signal::ctrl_c().await.ok();
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut s) => {
+                s.recv().await;
+            }
+            Err(e) => {
+                tracing::warn!("cannot listen for SIGTERM: {e}");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    let which = tokio::select! {
+        _ = ctrl_c => "Ctrl-C",
+        _ = terminate => "SIGTERM",
+    };
+    tracing::info!(
+        "{which} received: finishing requests in progress (up to {SHUTDOWN_GRACE_SECS}s), then exiting"
+    );
+    tokio::spawn(async {
+        tokio::time::sleep(std::time::Duration::from_secs(SHUTDOWN_GRACE_SECS)).await;
+        tracing::warn!("requests still running after {SHUTDOWN_GRACE_SECS}s; exiting anyway");
+        std::process::exit(1);
+    });
 }
 
 /// Check the SMTP settings step by step and send one test email.
@@ -131,6 +212,7 @@ async fn test_email(config: &Config, to: &str) -> anyhow::Result<()> {
     }
     let mailer = Mailer::from_config(&config.mail)?;
     println!("Email settings: {}", mailer.describe());
+    println!("Links in emails will start with BASE_URL: {}", config.base_url);
     if !mailer.delivers() {
         println!("Set SMTP_HOST (and the other SMTP_* values) in .env to send real email.");
         return Ok(());

@@ -177,8 +177,36 @@ from the log during development. For local testing with a real inbox UI, run
 `SMTP_PORT=1025` and `SMTP_SECURITY=none`. Mailpit shows its inbox at
 http://localhost:8025.
 
-Make sure `BASE_URL` is the address people actually use, because the
-emailed links are built from it.
+**Set `BASE_URL`** to the address people actually use, for example
+`BASE_URL=https://tracker.example.com`. The emailed links are built from
+it. If it is left at the default `http://localhost:8080`, the links only
+work on the server itself. The server logs a warning at startup when
+`BASE_URL` still points at localhost. After changing it, restart the server
+and use **Resend** to get a link with the new address.
+
+## Forgotten passwords
+
+The login page has a **Forgot your password?** link. It works like this:
+1. The user enters their email address.
+2. If the account exists **and its email address is verified**, the app
+   emails a link to choose a new password.
+3. The link works **once** and **expires after 10 minutes**. At most one
+   link is sent per minute.
+4. Choosing a new password logs the user in and logs out every other
+   device.
+
+The page shows the same "check your email" message whether or not the
+address has an account, so it can't be used to discover who is
+registered.
+
+An administrator can set the password of a user whose address was never
+verified on the server:
+
+```bash
+cargo run --release -- set-password someone@example.com
+```
+
+It prompts for the new password.
 
 ## Sign-in providers (OAuth)
 
@@ -272,10 +300,15 @@ cargo run -- create-user tech@example.com "Pat Tech"
 cargo run -- test-email you@example.com
 ```
 
+```bash
+cargo run -- set-password someone@example.com
+```
+
 `cargo test` runs the end-to-end tests: registration, issues, conversation,
 photos and OAuth against a mock provider. `create-user` creates a password
 account and reads the password from stdin. `test-email` checks the SMTP
-settings and sends a test message.
+settings and sends a test message. `set-password` sets a user's password
+(prompted on stdin) and logs out their sessions.
 
 ## Deploying
 
@@ -283,11 +316,51 @@ settings and sends a test message.
 cargo build --release
 ```
 
-Copy `target/release/greenhouse-tracker`, the `static/` directory and a `.env`
-to the server. Set `STATIC_DIR` to the path of `static/`, then run the binary
-under systemd or similar. Templates and migrations are compiled into the
-binary. To back up, copy the SQLite file (use `sqlite3 db ".backup file"` while
-the server is running) and the `uploads/` directory.
+Copy these to the server, for example into `/opt/greenhouse-tracker/`:
+- `target/release/greenhouse-tracker`
+- the `static/` directory
+- a `.env`
+
+Templates and migrations are compiled into the binary. To back up, copy the
+SQLite file (use `sqlite3 db ".backup file"` while the server is running)
+and the `uploads/` directory.
+
+### Running as a service (start, stop, restart)
+
+`deploy/greenhouse-tracker.service` is a ready-made systemd unit. Edit the
+user and paths in it, then:
+
+```bash
+sudo cp deploy/greenhouse-tracker.service /etc/systemd/system/
+```
+
+```bash
+sudo systemctl daemon-reload
+```
+
+```bash
+sudo systemctl enable --now greenhouse-tracker
+```
+
+`enable --now` starts the service and also starts it at every boot. After
+that:
+
+| Task | Command |
+|---|---|
+| Stop | `sudo systemctl stop greenhouse-tracker` |
+| Start | `sudo systemctl start greenhouse-tracker` |
+| Restart (after editing `.env` or upgrading the binary) | `sudo systemctl restart greenhouse-tracker` |
+| Status | `systemctl status greenhouse-tracker` |
+| Follow the log | `journalctl -u greenhouse-tracker -f` |
+
+### Shutting down
+
+The server shuts down cleanly on **Ctrl-C** (when running in a terminal)
+and on **SIGTERM**, which is what `systemctl stop`, `docker stop` and
+`kill <pid>` send. On either signal it stops accepting new connections,
+lets requests in progress finish (up to 30 seconds), logs
+`shut down cleanly` and exits. Avoid `kill -9`. Even that won't corrupt the
+SQLite database, but it cuts off any upload or email in progress.
 
 ## Third-party code
 

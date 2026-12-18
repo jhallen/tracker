@@ -69,6 +69,15 @@ pub struct NewOAuthIdentity<'a> {
     pub created_at: NaiveDateTime,
 }
 
+#[derive(Insertable)]
+#[diesel(table_name = password_resets)]
+pub struct NewPasswordReset {
+    pub user_id: i32,
+    pub token_hash: String,
+    pub created_at: NaiveDateTime,
+    pub expires_at: NaiveDateTime,
+}
+
 #[derive(Queryable, Selectable, Insertable, Debug, Clone)]
 #[diesel(table_name = sessions)]
 pub struct Session {
