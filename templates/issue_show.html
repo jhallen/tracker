@@ -33,6 +33,32 @@
   {% endif %}
 </article>
 
+<section class="card watchers" id="watchers">
+  <div class="watchers-head">
+    <h2>Interested parties <span class="count">{{ watchers.len() }}</span></h2>
+    {% if is_watching %}
+    <form method="post" action="/issues/{{ issue.id }}/unwatch" class="inline">
+      <button class="btn small" type="submit">🔕 Stop watching</button>
+    </form>
+    {% else if my_role.is_empty() %}
+    <form method="post" action="/issues/{{ issue.id }}/watch" class="inline">
+      <button class="btn small primary" type="submit">🔔 Watch</button>
+    </form>
+    {% endif %}
+  </div>
+  {% if watchers.is_empty() %}
+  <p class="muted small">Nobody else is following this request.</p>
+  {% else %}
+  <ul class="chips">{% for w in watchers %}<li>{{ w }}</li>{% endfor %}</ul>
+  {% endif %}
+  <p class="muted small">
+    {% if !my_role.is_empty() %}You get update emails automatically as {{ my_role }}.
+    {% else if is_watching %}You get an email whenever this request changes.
+    {% else %}Press Watch to get an email whenever this request changes. The submitter and the assignee always get them.{% endif %}
+    {% if let Some(n) = email_note %}<br><strong>{{ n }}</strong> <a href="/profile#notifications">Profile</a>{% endif %}
+  </p>
+</section>
+
 {% if can_participate %}
 <details class="card manage" {% if issue.state == "unassigned" %}open{% endif %}>
   <summary>Status &amp; assignment</summary>

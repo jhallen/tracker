@@ -182,10 +182,17 @@ where
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let state = AppState::from_ref(state);
+        // Remember where a GET was going, so a link from an email still
+        // lands on the right page after logging in.
+        let next = (parts.method == Method::GET)
+            .then(|| parts.uri.path_and_query().map(|p| p.as_str().to_string()))
+            .flatten()
+            .filter(|p| p != "/")
+            .and_then(|p| safe_next(Some(&p)));
         user_from_headers(&state, &parts.headers)
             .await?
             .map(CurrentUser)
-            .ok_or(AppError::LoginRequired)
+            .ok_or(AppError::LoginRequired(next))
     }
 }
 
@@ -203,6 +210,30 @@ where
         let state = AppState::from_ref(state);
         Ok(MaybeUser(user_from_headers(&state, &parts.headers).await?))
     }
+}
+
+// ------------------------------------------------------------ return-to
+
+/// Validate a "where to go after login" value. Only local paths are
+/// allowed (`/issues/12?comment=3`), never another site, so the login page
+/// can't be used as an open redirect.
+pub fn safe_next(next: Option<&str>) -> Option<String> {
+    let n = next?.trim();
+    let ok = n.starts_with('/')
+        && !n.starts_with("//")
+        && !n.contains('\\')
+        && !n.chars().any(|c| c.is_control() || c.is_whitespace())
+        && n.len() <= 1000
+        && !n.starts_with("/login")
+        && !n.starts_with("/logout")
+        && !n.starts_with("/register")
+        && !n.starts_with("/auth/");
+    ok.then(|| n.to_string())
+}
+
+/// Where to send someone after logging in.
+pub fn after_login(next: Option<&str>) -> String {
+    safe_next(next).unwrap_or_else(|| "/".to_string())
 }
 
 // ------------------------------------------------------------ CSRF

@@ -19,6 +19,11 @@ requests (broken pumps, misters, vents, heaters, lights…). It is written in Ru
   questions and responses, with photos if needed.
 * On a phone you can take photos with the camera and scan the barcode or QR
   code on a piece of equipment.
+* Whenever a request changes, its submitter, its assignee and its
+  **interested parties** get an email. The email contains a summary, the
+  text of any new message, and a link to the request. Anyone can press
+  **Watch** on a request to become an interested party, and **Stop
+  watching** to leave.
 
 For an explanation of how the code works, see
 [`docs/THEORY_OF_OPERATION.md`](docs/THEORY_OF_OPERATION.md).
@@ -183,6 +188,46 @@ it. If it is left at the default `http://localhost:8080`, the links only
 work on the server itself. The server logs a warning at startup when
 `BASE_URL` still points at localhost. After changing it, restart the server
 and use **Resend** to get a link with the new address.
+
+## Update emails and interested parties
+
+Each request page has an **Interested parties** box listing who follows
+the request. Any logged-in user can press **🔔 Watch** to join the list or
+**🔕 Stop watching** to leave it. Requests you watch appear under
+**Watching** on your dashboard, and in the "Watching" filter of the
+request list.
+
+Whenever a request changes, the app emails:
+- the submitter,
+- the assignee,
+- the interested parties,
+- the previous assignee, when the request has just been reassigned away
+  from them.
+
+A change means:
+- a new question, response or note;
+- a change of state, assignee or priority;
+- someone pressing **I'll take this**;
+- a new request created with an assignee (the assignee is told).
+
+The email contains:
+- a summary of the change ("Bob changed state from open to closed.");
+- the full text of any new message;
+- the current state, assignee and priority;
+- a link to the request.
+
+When the person opening the link isn't logged in, they log in (with a
+password, Google, and so on) and go straight to the request. A link to a
+message scrolls to that message and highlights it.
+
+The person who made the change isn't emailed about it, and emails go only to
+**verified** addresses. Anyone can turn update emails off under **Email
+notifications** on their profile page. An administrator who posts on a
+request they aren't involved in becomes an interested party automatically.
+
+Emails are sent in the background, so a slow mail server never slows the
+page down. Without SMTP configured, the emails are written to the server
+log.
 
 ## Forgotten passwords
 

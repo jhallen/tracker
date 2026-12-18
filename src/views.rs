@@ -116,6 +116,8 @@ pub struct LoginPage {
     pub email: String,
     pub providers: Vec<ProviderButton>,
     pub allow_registration: bool,
+    /// Local path to return to after logging in ("" = dashboard).
+    pub next: String,
 }
 
 #[derive(Template)]
@@ -127,6 +129,7 @@ pub struct RegisterPage {
     pub display_name: String,
     pub providers: Vec<ProviderButton>,
     pub min_password: usize,
+    pub next: String,
 }
 
 #[derive(Template)]
@@ -136,6 +139,8 @@ pub struct DashboardPage {
     pub assigned: Vec<IssueRow>,
     pub submitted: Vec<IssueRow>,
     pub unassigned: Vec<IssueRow>,
+    /// Open issues the viewer is an interested party on.
+    pub watching: Vec<IssueRow>,
 }
 
 #[derive(Template)]
@@ -178,6 +183,13 @@ pub struct IssuePage {
     pub priorities: Vec<&'static str>,
     pub users: Vec<UserOption>,
     pub default_kind: String,
+    /// Display names of the interested parties.
+    pub watchers: Vec<String>,
+    pub is_watching: bool,
+    /// "the submitter", "the assignee" or "" for the viewer.
+    pub my_role: String,
+    /// Set when the viewer won't get update emails, and why.
+    pub email_note: Option<String>,
 }
 
 pub struct IdentityView {
@@ -198,6 +210,7 @@ pub struct ProfilePage {
     pub email_verified_at: Option<Ts>,
     pub mail_delivers: bool,
     pub has_password: bool,
+    pub notify_by_email: bool,
     pub identities: Vec<IdentityView>,
     pub linkable: Vec<ProviderButton>,
     pub min_password: usize,

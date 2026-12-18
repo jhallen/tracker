@@ -3,8 +3,10 @@
 {% block content %}
 <div class="card narrow">
   <h1>Log in</h1>
-  {% if let Some(e) = error %}<p class="alert error">{{ e }}</p>{% endif %}
+  {% if let Some(e) = error %}<p class="alert error">{{ e }}</p>
+  {% else if !next.is_empty() %}<p class="alert notice">Log in to see the page you opened. You'll be taken straight there.</p>{% endif %}
   <form method="post" action="/login" class="stack">
+    {% if !next.is_empty() %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
     <label>Email
       <input type="email" name="email" value="{{ email }}" autocomplete="username" required autofocus>
     </label>
@@ -17,7 +19,7 @@
   {% let provider_verb = "Log in" %}
   {% include "_providers.html" %}
   {% if allow_registration %}
-  <p class="muted center">New here? <a href="/register">Create an account</a></p>
+  <p class="muted center">New here? <a href="/register{% if !next.is_empty() %}?next={{ next|urlencode }}{% endif %}">Create an account</a></p>
   {% endif %}
 </div>
 {% endblock %}

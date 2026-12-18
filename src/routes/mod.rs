@@ -35,10 +35,13 @@ pub fn router() -> Router<AppState> {
         .route("/issues/{id}/comments", post(issues::add_comment))
         .route("/issues/{id}/update", post(issues::update))
         .route("/issues/{id}/take", post(issues::take))
+        .route("/issues/{id}/watch", post(issues::watch))
+        .route("/issues/{id}/unwatch", post(issues::unwatch))
         .route("/attachments/{id}", get(issues::attachment))
         // account & admin
         .route("/profile", get(account::profile).post(account::update_profile))
         .route("/profile/password", post(account::change_password))
+        .route("/profile/notifications", post(account::update_notifications))
         .route("/profile/unlink/{id}", post(account::unlink))
         .route("/profile/resend-verification", post(account::resend_verification))
         .route("/admin/users", get(account::admin_users))

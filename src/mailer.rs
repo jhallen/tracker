@@ -1,5 +1,5 @@
-//! Outgoing email. Used for address verification now and intended for
-//! status-update notifications later (see THEORY_OF_OPERATION.md §16).
+//! Outgoing email: address verification, password resets and issue
+//! update notifications (see THEORY_OF_OPERATION.md §16-18).
 
 use std::{
     sync::{Arc, Mutex},

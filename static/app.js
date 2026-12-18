@@ -24,7 +24,8 @@
 
   // After posting a message, scroll to it (fetch() drops URL fragments,
   // so the server also passes ?posted=<comment id>).
-  const posted = new URLSearchParams(location.search).get("posted");
+  const params = new URLSearchParams(location.search);
+  const posted = params.get("posted") || params.get("comment");
   const anchor = location.hash ? decodeURIComponent(location.hash.slice(1)) : posted ? "c" + posted : "";
   const target = anchor && document.getElementById(anchor);
   if (target) {

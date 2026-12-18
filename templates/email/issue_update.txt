@@ -1,0 +1,21 @@
+Hello {{ v.name }},
+
+Request #{{ v.issue_id }}: {{ v.title }}
+
+{% for line in v.summary %}{{ line }}
+{% endfor %}{% if !v.message_text.is_empty() %}
+{{ v.message_text }}
+{% endif %}{% if v.photos > 0 %}
+({{ v.photos }} photo{% if v.photos != 1 %}s{% endif %} attached; open the request to see them.)
+{% endif %}
+State: {{ v.state }}
+Assignee: {{ v.assignee }}
+Priority: {{ v.priority }}{% if let Some(l) = v.location %}
+Location: {{ l }}{% endif %}
+
+Open the request:
+{{ v.link }}
+
+You're getting this email because {{ v.reason }}.
+To stop, open the request and press "Stop watching" (interested parties),
+or turn off update emails on your profile: {{ v.profile_link }}

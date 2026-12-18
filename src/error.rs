@@ -11,8 +11,10 @@ pub enum AppError {
     NotFound,
     #[error("forbidden")]
     Forbidden,
+    /// Redirects to `/login`, carrying the page to return to afterwards
+    /// (only for GET requests; see `auth::safe_next`).
     #[error("login required")]
-    LoginRequired,
+    LoginRequired(Option<String>),
     #[error("{0}")]
     BadRequest(String),
     #[error("internal error: {0}")]
@@ -49,7 +51,13 @@ impl From<std::io::Error> for AppError {
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let (status, msg) = match &self {
-            AppError::LoginRequired => return Redirect::to("/login").into_response(),
+            AppError::LoginRequired(next) => {
+                let to = match next {
+                    Some(n) => format!("/login?next={}", urlencoding_component(n)),
+                    None => "/login".to_string(),
+                };
+                return Redirect::to(&to).into_response();
+            }
             AppError::NotFound => (StatusCode::NOT_FOUND, "Not found".to_string()),
             AppError::Forbidden => (
                 StatusCode::FORBIDDEN,
@@ -74,6 +82,10 @@ impl IntoResponse for AppError {
         );
         (status, axum::response::Html(body)).into_response()
     }
+}
+
+fn urlencoding_component(s: &str) -> String {
+    url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
 
 pub fn html_escape(s: &str) -> String {

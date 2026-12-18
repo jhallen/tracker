@@ -19,6 +19,8 @@ pub struct User {
     /// When the address was confirmed (link clicked, or vouched for by an
     /// OAuth provider). `None` = not verified; the app works either way.
     pub email_verified_at: Option<NaiveDateTime>,
+    /// Wants emails about issues they submitted, are assigned or watch.
+    pub notify_by_email: bool,
 }
 
 impl User {
@@ -76,6 +78,16 @@ pub struct NewPasswordReset {
     pub token_hash: String,
     pub created_at: NaiveDateTime,
     pub expires_at: NaiveDateTime,
+}
+
+/// An interested party: someone who gets update emails for an issue
+/// without being its submitter or assignee.
+#[derive(Insertable)]
+#[diesel(table_name = issue_watchers)]
+pub struct NewIssueWatcher {
+    pub issue_id: i32,
+    pub user_id: i32,
+    pub created_at: NaiveDateTime,
 }
 
 #[derive(Queryable, Selectable, Insertable, Debug, Clone)]

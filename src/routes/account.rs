@@ -76,6 +76,7 @@ async fn profile_page(
         email_verified_at: user.email_verified_at.map(Ts::new),
         mail_delivers: state.mailer.delivers(),
         has_password: user.password_hash.is_some(),
+        notify_by_email: user.notify_by_email,
         identities,
         linkable,
         min_password: MIN_PASSWORD_LEN,
@@ -92,12 +93,39 @@ pub async fn profile(
         "unlinked" => "Sign-in provider removed.".to_string(),
         "password" => "Password updated.".to_string(),
         "saved" => "Profile saved.".to_string(),
+        "notify-on" => "Update emails turned on.".to_string(),
+        "notify-off" => "Update emails turned off. You won't get emails about requests any more.".to_string(),
         "reset" => "Your password has been changed and you're logged in. Any other devices were logged out.".to_string(),
         "sent" => "Verification email sent. Check your inbox (and spam folder) and click the link.".to_string(),
         "verified" => "Your email address is already verified.".to_string(),
         _ => String::new(),
     }).filter(|n| !n.is_empty());
     profile_page(&state, user.id, None, notice).await
+}
+
+#[derive(Deserialize)]
+pub struct NotifyForm {
+    /// Checkbox: present ("on") when ticked, absent otherwise.
+    notify_by_email: Option<String>,
+}
+
+/// Turn issue update emails on or off.
+pub async fn update_notifications(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    Form(form): Form<NotifyForm>,
+) -> Result<Response, AppError> {
+    let on = form.notify_by_email.is_some();
+    let uid = user.id;
+    db::run(&state.pool, move |conn| {
+        diesel::update(users::table.find(uid))
+            .set(users::notify_by_email.eq(on))
+            .execute(conn)?;
+        Ok(())
+    })
+    .await?;
+    let notice = if on { "notify-on" } else { "notify-off" };
+    Ok(Redirect::to(&format!("/profile?notice={notice}#notifications")).into_response())
 }
 
 #[derive(Deserialize)]

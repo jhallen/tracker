@@ -34,6 +34,19 @@
   </form>
 </section>
 
+<section class="card stack" id="notifications">
+  <h2>Email notifications</h2>
+  <form method="post" action="/profile/notifications" class="stack">
+    <label class="notify-toggle">
+      <input type="checkbox" name="notify_by_email" {% if notify_by_email %}checked{% endif %}>
+      <span>Email me when a request I submitted, am assigned to, or am watching is updated
+        <small class="muted">(new messages, state, assignee and priority changes)</small></span>
+    </label>
+    {% if !email_verified %}<p class="muted small">Update emails are only sent to verified addresses. Verify yours above to start receiving them.</p>{% endif %}
+    <div class="actions"><button class="btn primary" type="submit">Save</button></div>
+  </form>
+</section>
+
 <section class="card stack">
   <h2>{% if has_password %}Change password{% else %}Set a password{% endif %}</h2>
   <form method="post" action="/profile/password" class="stack">

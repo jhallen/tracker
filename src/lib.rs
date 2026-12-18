@@ -6,6 +6,7 @@ pub mod db;
 pub mod error;
 pub mod mailer;
 pub mod models;
+pub mod notify;
 pub mod routes;
 pub mod sanitize;
 pub mod schema;
