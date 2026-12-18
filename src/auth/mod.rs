@@ -2,6 +2,7 @@
 //! `CurrentUser` extractor and the same-origin check for form posts.
 
 pub mod oauth;
+pub mod reset;
 pub mod verify;
 
 use argon2::{

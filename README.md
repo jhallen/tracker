@@ -184,6 +184,30 @@ work on the server itself. The server logs a warning at startup when
 `BASE_URL` still points at localhost. After changing it, restart the server
 and use **Resend** to get a link with the new address.
 
+## Forgotten passwords
+
+The login page has a **Forgot your password?** link. It works like this:
+1. The user enters their email address.
+2. If the account exists **and its email address is verified**, the app
+   emails a link to choose a new password.
+3. The link works **once** and **expires after 10 minutes**. At most one
+   link is sent per minute.
+4. Choosing a new password logs the user in and logs out every other
+   device.
+
+The page shows the same "check your email" message whether or not the
+address has an account, so it can't be used to discover who is
+registered.
+
+An administrator can set the password of a user whose address was never
+verified on the server:
+
+```bash
+cargo run --release -- set-password someone@example.com
+```
+
+It prompts for the new password.
+
 ## Sign-in providers (OAuth)
 
 **The login page shows no "Log in with …" buttons until you configure at
@@ -276,10 +300,15 @@ cargo run -- create-user tech@example.com "Pat Tech"
 cargo run -- test-email you@example.com
 ```
 
+```bash
+cargo run -- set-password someone@example.com
+```
+
 `cargo test` runs the end-to-end tests: registration, issues, conversation,
 photos and OAuth against a mock provider. `create-user` creates a password
 account and reads the password from stdin. `test-email` checks the SMTP
-settings and sends a test message.
+settings and sends a test message. `set-password` sets a user's password
+(prompted on stdin) and logs out their sessions.
 
 ## Deploying
 

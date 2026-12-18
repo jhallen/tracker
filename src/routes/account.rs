@@ -92,6 +92,7 @@ pub async fn profile(
         "unlinked" => "Sign-in provider removed.".to_string(),
         "password" => "Password updated.".to_string(),
         "saved" => "Profile saved.".to_string(),
+        "reset" => "Your password has been changed and you're logged in. Any other devices were logged out.".to_string(),
         "sent" => "Verification email sent. Check your inbox (and spam folder) and click the link.".to_string(),
         "verified" => "Your email address is already verified.".to_string(),
         _ => String::new(),

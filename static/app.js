@@ -32,6 +32,14 @@
     target.scrollIntoView({ block: "center" });
   }
 
+  // "Forgot your password?" carries over the email already typed.
+  document.querySelectorAll("a[data-carry-email]").forEach((a) => {
+    a.addEventListener("click", () => {
+      const input = a.closest("form") && a.closest("form").querySelector('input[name="email"]');
+      if (input && input.value.trim()) a.href = "/forgot-password?email=" + encodeURIComponent(input.value.trim());
+    });
+  });
+
   // ---------------------------------------------------------- rich text editor
   // A contenteditable area with a small toolbar. The hidden <textarea> keeps
   // the HTML so the form posts normally; the server sanitises it.

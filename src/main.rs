@@ -5,6 +5,7 @@
 //! greenhouse-tracker migrate                     apply pending migrations and exit
 //! greenhouse-tracker make-admin <email>          grant admin rights to a user
 //! greenhouse-tracker create-user <email> <name>  create a password user (prompts on stdin)
+//! greenhouse-tracker set-password <email>        set a user's password (prompts on stdin)
 //! greenhouse-tracker test-email <address>        check the SMTP settings and send a test email
 //! ```
 
@@ -84,12 +85,45 @@ async fn main() -> anyhow::Result<()> {
             println!("Created user #{} ({}){}", user.id, user.email, if user.is_admin { " as admin" } else { "" });
             Ok(())
         }
+        Some("set-password") => {
+            // For users who can't use "Forgot password" (address never verified).
+            let email = args.get(1).ok_or_else(|| anyhow::anyhow!("usage: set-password <email>"))?;
+            let mut password = String::new();
+            eprint!("New password: ");
+            std::io::stdin().read_line(&mut password)?;
+            let password = password.trim_end_matches(['\r', '\n']);
+            if password.len() < auth::MIN_PASSWORD_LEN {
+                anyhow::bail!("password must be at least {} characters", auth::MIN_PASSWORD_LEN);
+            }
+            let hash = auth::hash_password(password).map_err(|e| anyhow::anyhow!("{e}"))?;
+            let pool = db::build_pool(&config.database_url)?;
+            let mut conn = pool.get()?;
+            let email = auth::normalize_email(email);
+            let id: i32 = users::table
+                .filter(users::email.eq(&email))
+                .select(users::id)
+                .first(&mut conn)
+                .optional()?
+                .ok_or_else(|| anyhow::anyhow!("no user with email {email}"))?;
+            conn.transaction::<_, diesel::result::Error, _>(|conn| {
+                diesel::update(users::table.find(id))
+                    .set(users::password_hash.eq(Some(hash)))
+                    .execute(conn)?;
+                diesel::delete(
+                    greenhouse_tracker::schema::sessions::table
+                        .filter(greenhouse_tracker::schema::sessions::user_id.eq(id)),
+                )
+                .execute(conn)
+            })?;
+            println!("Password for {email} updated; their existing sessions were logged out.");
+            Ok(())
+        }
         Some("test-email") => {
             let to = args.get(1).ok_or_else(|| anyhow::anyhow!("usage: test-email <address>"))?;
             test_email(&config, to).await
         }
         Some(other) => anyhow::bail!(
-            "unknown command {other:?}; try serve, migrate, make-admin, create-user, test-email"
+            "unknown command {other:?}; try serve, migrate, make-admin, create-user, set-password, test-email"
         ),
     }
 }

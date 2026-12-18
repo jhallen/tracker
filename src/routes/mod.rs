@@ -3,6 +3,7 @@
 mod account;
 mod auth;
 mod issues;
+mod password;
 
 use axum::{
     Router,
@@ -25,6 +26,8 @@ pub fn router() -> Router<AppState> {
         .route("/auth/{provider}/start", get(auth::oauth_start))
         .route("/auth/{provider}/callback", get(auth::oauth_callback))
         .route("/verify-email", get(auth::verify_email))
+        .route("/forgot-password", get(password::forgot_form).post(password::forgot_submit))
+        .route("/reset-password", get(password::reset_form).post(password::reset_submit))
         // issues
         .route("/issues", get(issues::list))
         .route("/issues/new", get(issues::new_form).post(issues::create))
