@@ -23,6 +23,9 @@ requests (broken pumps, misters, vents, heaters, lights…). It is written in Ru
   "Calibrate pH sensors every month". On each job's date the app creates a
   request for it and moves the date forward. Anyone can add, edit or
   remove jobs.
+* Each user picks a role, **worker** or **supervisor**, when signing up or
+  on their profile. Supervisors get an email about every new request that
+  has no assignee, whether a person or the maintenance schedule created it.
 * Whenever a request changes, its submitter, its assignee and its
   **interested parties** get an email. The email contains a summary, the
   text of any new message, and a link to the request. Anyone can press
@@ -192,6 +195,26 @@ it. If it is left at the default `http://localhost:8080`, the links only
 work on the server itself. The server logs a warning at startup when
 `BASE_URL` still points at localhost. After changing it, restart the server
 and use **Resend** to get a link with the new address.
+
+## Roles: supervisors and workers
+
+Everyone chooses their own role, on the sign-up page or later under
+**Your role** on the profile page. The default is worker. Roles don't
+change what anyone may do: they only decide who is told about new work.
+* **Supervisor:** gets an email for **every new request that has no
+  assignee**, whether a person submitted it or the maintenance schedule
+  generated it. The email has the description and a link, so the
+  supervisor can assign it.
+* **Worker:** gets the usual emails about requests they submitted, are
+  assigned to or watch.
+
+A request created with an assignee goes to that assignee only. A
+supervisor who submits an unassigned request isn't emailed about their
+own request, but the other supervisors are. A scheduled request goes to
+every supervisor, including the one who set up that schedule item.
+Supervisor emails follow the same rules as the others: verified address
+only, and the **Email notifications** switch on the profile turns them
+off. Admins can see everyone's role on the Users page.
 
 ## Maintenance schedule
 

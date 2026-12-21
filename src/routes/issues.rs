@@ -368,10 +368,10 @@ pub async fn create(
     };
     match result {
         Ok(id) => {
-            // Tells an assignee chosen on the form.
+            // Tells an assignee chosen on the form, or else the supervisors.
             notify::issue_updated(
                 &state,
-                IssueUpdate { issue_id: id, actor_id: uid, also_notify: vec![], change: Change::Created },
+                IssueUpdate { issue_id: id, actor_id: uid, also_notify: vec![], change: Change::Created { scheduled: false } },
             )
             .await;
             Ok(Redirect::to(&format!("/issues/{id}")).into_response())

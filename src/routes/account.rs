@@ -17,7 +17,7 @@ use crate::{
     },
     db,
     error::AppError,
-    models::{OAuthIdentity, User},
+    models::{OAuthIdentity, ROLES, User, valid_role},
     schema::{oauth_identities, sessions, users},
     views::*,
 };
@@ -77,6 +77,7 @@ async fn profile_page(
         mail_delivers: state.mailer.delivers(),
         has_password: user.password_hash.is_some(),
         notify_by_email: user.notify_by_email,
+        roles: role_options(&user.role),
         identities,
         linkable,
         min_password: MIN_PASSWORD_LEN,
@@ -101,6 +102,13 @@ pub async fn profile(
         _ => String::new(),
     }).filter(|n| !n.is_empty());
     profile_page(&state, user.id, None, notice).await
+}
+
+pub fn role_options(selected: &str) -> Vec<RoleOption> {
+    ROLES
+        .iter()
+        .map(|(value, label)| RoleOption { value, label, selected: *value == selected })
+        .collect()
 }
 
 #[derive(Deserialize)]
@@ -131,6 +139,7 @@ pub async fn update_notifications(
 #[derive(Deserialize)]
 pub struct ProfileForm {
     display_name: String,
+    role: Option<String>,
 }
 
 pub async fn update_profile(
@@ -142,10 +151,11 @@ pub async fn update_profile(
     if name.is_empty() || name.len() > 100 {
         return profile_page(&state, user.id, Some("Please enter a name (up to 100 characters).".into()), None).await;
     }
+    let role = form.role.filter(|r| valid_role(r)).unwrap_or_else(|| user.role.clone());
     let uid = user.id;
     db::run(&state.pool, move |conn| {
         diesel::update(users::table.find(uid))
-            .set(users::display_name.eq(name))
+            .set((users::display_name.eq(name), users::role.eq(role)))
             .execute(conn)?;
         Ok(())
     })
@@ -297,6 +307,7 @@ pub async fn admin_users(
                     is_admin: u.is_admin,
                     email_verified: u.email_verified_at.is_some(),
                     login_methods: methods.join(", "),
+                    role: u.role,
                     created: Ts::new(u.created_at),
                 }
             })

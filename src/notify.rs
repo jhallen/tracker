@@ -31,8 +31,10 @@ use crate::{
 
 /// What happened to the issue.
 pub enum Change {
-    /// A new issue. Only notifies an assignee chosen at creation time.
-    Created,
+    /// A new issue. Notifies an assignee chosen at creation time, or,
+    /// when it has none, every supervisor. `scheduled` = made by the
+    /// maintenance schedule rather than typed in by `actor_id`.
+    Created { scheduled: bool },
     /// A message in the conversation.
     Comment {
         id: i32,
@@ -60,6 +62,7 @@ enum Reason {
     Assignee,
     FormerAssignee,
     Watcher,
+    Supervisor,
 }
 
 impl Reason {
@@ -69,6 +72,7 @@ impl Reason {
             Reason::Assignee => "this request is assigned to you",
             Reason::FormerAssignee => "you were the assignee of this request",
             Reason::Watcher => "you are an interested party on this request",
+            Reason::Supervisor => "you are a supervisor and this new request has no assignee yet",
         }
     }
 }
@@ -143,8 +147,19 @@ async fn prepare(state: &AppState, update: IssueUpdate) -> Result<Vec<OutgoingEm
             let e = who.entry(id).or_insert(r);
             *e = (*e).min(r);
         };
-        if !matches!(update.change, Change::Created) {
+        let created = matches!(update.change, Change::Created { .. });
+        let scheduled = matches!(update.change, Change::Created { scheduled: true });
+        if !created {
             add(issue.submitter_id, Reason::Submitter);
+        }
+        if created && issue.assignee_id.is_none() {
+            let supervisors: Vec<i32> = users::table
+                .filter(users::role.eq("supervisor"))
+                .select(users::id)
+                .load(conn)?;
+            for id in supervisors {
+                add(id, Reason::Supervisor);
+            }
         }
         if let Some(a) = issue.assignee_id {
             add(a, Reason::Assignee);
@@ -159,7 +174,11 @@ async fn prepare(state: &AppState, update: IssueUpdate) -> Result<Vec<OutgoingEm
         for id in watchers {
             add(id, Reason::Watcher);
         }
-        who.remove(&update.actor_id);
+        // Nobody is told about their own change. A scheduled request was
+        // made by the server, so its nominal submitter is told as well.
+        if !scheduled {
+            who.remove(&update.actor_id);
+        }
         if who.is_empty() {
             return Ok(Vec::new());
         }
@@ -185,13 +204,24 @@ async fn prepare(state: &AppState, update: IssueUpdate) -> Result<Vec<OutgoingEm
         let actor = name_of(update.actor_id);
 
         let (summary, message_html, photos, headline, link) = match &update.change {
-            Change::Created => (
-                vec![format!("{actor} submitted this request.")],
-                issue.description_html.clone(),
-                0,
-                format!("new request from {actor}"),
-                format!("{base}/issues/{}", issue.id),
-            ),
+            Change::Created { scheduled } => {
+                let (line, headline) = if *scheduled {
+                    (
+                        "The maintenance schedule created this request.".to_string(),
+                        "new scheduled maintenance request".to_string(),
+                    )
+                } else {
+                    (format!("{actor} submitted this request."), format!("new request from {actor}"))
+                };
+                let unassigned = if issue.assignee_id.is_none() { " It has no assignee yet." } else { "" };
+                (
+                    vec![format!("{line}{unassigned}")],
+                    issue.description_html.clone(),
+                    0,
+                    headline,
+                    format!("{base}/issues/{}", issue.id),
+                )
+            }
             Change::Comment { id, kind, body_html, photos } => {
                 let verb = match kind.as_str() {
                     "question" => "asked a question",
@@ -228,7 +258,7 @@ async fn prepare(state: &AppState, update: IssueUpdate) -> Result<Vec<OutgoingEm
                 continue;
             }
             let headline = match (&update.change, reason) {
-                (Change::Created, Reason::Assignee) => format!("{actor} assigned you a new request"),
+                (Change::Created { .. }, Reason::Assignee) => format!("{actor} assigned you a new request"),
                 _ => headline.clone(),
             };
             let v = EmailView {

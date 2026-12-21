@@ -30,6 +30,12 @@
   <form method="post" action="/profile" class="stack">
     <label>Display name <small class="muted">(shown to other people)</small>
       <input type="text" name="display_name" value="{{ display_name }}" maxlength="100" required></label>
+  <fieldset class="roles">
+    <legend>Your role <small class="muted">(you can change it any time)</small></legend>
+    {% for r in roles %}
+    <label class="radio-row"><input type="radio" name="role" value="{{ r.value }}" {% if r.selected %}checked{% endif %}> <span>{{ r.label }}</span></label>
+    {% endfor %}
+  </fieldset>
     <div class="actions"><button class="btn primary" type="submit">Save</button></div>
   </form>
 </section>
@@ -40,7 +46,7 @@
     <label class="notify-toggle">
       <input type="checkbox" name="notify_by_email" {% if notify_by_email %}checked{% endif %}>
       <span>Email me when a request I submitted, am assigned to, or am watching is updated
-        <small class="muted">(new messages, state, assignee and priority changes)</small></span>
+        <small class="muted">(new messages, state, assignee and priority changes; supervisors also get every new unassigned request)</small></span>
     </label>
     {% if !email_verified %}<p class="muted small">Update emails are only sent to verified addresses. Verify yours above to start receiving them.</p>{% endif %}
     <div class="actions"><button class="btn primary" type="submit">Save</button></div>

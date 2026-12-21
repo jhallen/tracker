@@ -11,6 +11,7 @@ use chrono::Utc;
 use diesel::prelude::*;
 use serde::Deserialize;
 
+use super::account::role_options;
 use crate::{
     AppState,
     auth::{
@@ -20,7 +21,7 @@ use crate::{
     },
     db,
     error::AppError,
-    models::{NewOAuthIdentity, User},
+    models::{NewOAuthIdentity, User, valid_role},
     schema::{oauth_identities, users},
     views::{LoginPage, Nav, ProviderButton, RegisterPage, VerifyEmailPage, render},
 };
@@ -65,6 +66,7 @@ pub struct RegisterForm {
     password: String,
     password_confirm: String,
     next: Option<String>,
+    role: Option<String>,
 }
 
 pub async fn register_form(
@@ -88,6 +90,7 @@ pub async fn register_form(
         providers: provider_buttons(&state),
         min_password: MIN_PASSWORD_LEN,
         next: auth::safe_next(q.next.as_deref()).unwrap_or_default(),
+        roles: role_options("worker"),
     })
 }
 
@@ -101,6 +104,7 @@ pub async fn register(
     }
     let email = normalize_email(&form.email);
     let name = form.display_name.trim().to_string();
+    let role = form.role.clone().filter(|r| valid_role(r)).unwrap_or_else(|| "worker".into());
     let fail = |msg: &str| {
         render(&RegisterPage {
             nav: None,
@@ -110,6 +114,7 @@ pub async fn register(
             providers: provider_buttons(&state),
             min_password: MIN_PASSWORD_LEN,
             next: auth::safe_next(form.next.as_deref()).unwrap_or_default(),
+            roles: role_options(&role),
         })
     };
     if !email.contains('@') || email.len() > 254 {
@@ -127,7 +132,7 @@ pub async fn register(
         return fail("The two passwords do not match.");
     }
     let hash = auth::hash_password(&form.password)?;
-    let (e, n) = (email.clone(), name.clone());
+    let (e, n, r) = (email.clone(), name.clone(), role.clone());
     let created = db::run(&state.pool, move |conn| {
         let exists: bool = diesel::select(diesel::dsl::exists(
             users::table.filter(users::email.eq(&e)),
@@ -136,7 +141,9 @@ pub async fn register(
         if exists {
             return Ok(None);
         }
-        auth::create_user(conn, &e, &n, Some(&hash), false).map(Some)
+        let user = auth::create_user(conn, &e, &n, Some(&hash), false)?;
+        diesel::update(users::table.find(user.id)).set(users::role.eq(&r)).execute(conn)?;
+        Ok(Some(user))
     })
     .await?;
     let Some(user) = created else {

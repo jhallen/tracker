@@ -73,7 +73,7 @@ tests/             flow.rs (main end-to-end), oauth.rs (mock OIDC provider), ver
 
 ```
 users(id, email UNIQUE lower-case, display_name, password_hash NULL, is_admin, created_at,
-      email_verified_at NULL, notify_by_email DEFAULT 1)
+      email_verified_at NULL, notify_by_email DEFAULT 1, role ∈ {worker,supervisor} DEFAULT worker)
 email_verifications(id, user_id→users, email, token_hash UNIQUE, created_at, expires_at, used_at NULL)
 password_resets(id, user_id→users, token_hash UNIQUE, created_at, expires_at, used_at NULL)
 maintenance_schedules(id, name, description_html, next_due DATE, period_months 1..120, due_day 1..31,
@@ -136,6 +136,7 @@ the current user and moves `unassigned` to `assigned`.
 | Post to the conversation, change state/assignee/priority | the issue's **submitter**, **assignee**, or an **admin** (`can_participate`) |
 | Take an unassigned issue | any logged-in user |
 | Add, edit or remove maintenance schedule items | any logged-in user |
+| Choose own role (worker / supervisor) | each user for themselves (sign-up form or Profile); roles grant no permissions, they only route emails (§18) |
 | Watch / stop watching an issue (become an interested party) | any logged-in user, any issue. Watching gives update emails, not the right to post |
 | Users page, grant/revoke admin | admins (you cannot demote yourself; demotion kills that user's sessions) |
 
@@ -361,6 +362,8 @@ Done (v0.1):
 - [x] Admin user list (grant/revoke admin); CLI commands make-admin, create-user and migrate
 - [x] Diesel migrations and scripts; end-to-end tests
 - [x] v0.1.1: more prominent scan button; barcodes detected automatically in attached photos
+- [x] v0.6: self-chosen roles (worker / supervisor); supervisors are emailed about every new unassigned request,
+      typed in or scheduled (§18)
 - [x] v0.5: periodic maintenance schedule that generates issues (§19); `run-schedule` command
 - [x] v0.4: issue update emails to submitter, assignee and interested parties (§18); Watch / Stop watching;
       per-user email switch on Profile; `?next=` so emailed links survive login (password, sign-up, OAuth)
@@ -526,7 +529,8 @@ After each committed change, `routes/issues.rs` calls
 
 | Handler | `Change` |
 |---|---|
-| `create` | `Created` (reaches only an assignee chosen on the form) |
+| `create` | `Created { scheduled: false }` |
+| `schedule::run_due` | `Created { scheduled: true }` |
 | `add_comment` | `Comment {id, kind, body_html, photos}` |
 | `update` | `Events(texts)`, with `also_notify = [old assignee]` when it changed |
 | `take` | `Events(["took this request."])` |
@@ -534,11 +538,22 @@ After each committed change, `routes/issues.rs` calls
 The recipients are:
 1. the submitter (not for `Created`), the assignee, `also_notify` and the
    watchers;
-2. minus the actor;
-3. minus anyone with `notify_by_email = false` or no `email_verified_at`.
+2. for `Created` with no assignee, every user with
+   `role = 'supervisor'` (`Reason::Supervisor`);
+3. minus the actor, except for `Created { scheduled: true }`: the server
+   made that request, so its nominal submitter (the item's creator) is
+   still told when they are a supervisor;
+4. minus anyone with `notify_by_email = false` or no `email_verified_at`.
 
 Each recipient gets one email, with the reason for the strongest role
-they hold: Submitter > Assignee > FormerAssignee > Watcher.
+they hold: Submitter > Assignee > FormerAssignee > Watcher > Supervisor.
+
+Roles (`models::ROLES`, validated by `valid_role`) are chosen by the user
+on the sign-up form and the profile Details form. An unknown value falls
+back to worker at sign-up and keeps the current role on the profile.
+Users created by OAuth or the CLI start as workers. Supervisors get
+emails only for *new* unassigned requests, not when an existing request
+loses its assignee.
 
 ### The email
 The templates are `templates/email/issue_update.{txt,html}`.
@@ -614,9 +629,8 @@ deterministic.
    - `schedule_id` = the item.
 3. **Insert an `event` comment** saying it came from the schedule, when it
    was due, and the next date, plus a note when missed dates were skipped.
-4. **Call `notify::issue_updated` with `Change::Created`.** With no
-   assignee, nobody is emailed today; once default assignees exist, they
-   will be.
+4. **Call `notify::issue_updated` with `Change::Created { scheduled: true }`.**
+   The request has no assignee, so every supervisor is emailed.
 
 **Date arithmetic.**
 * `add_months(date, n, day)` goes to the first of the month, adds `n`

@@ -21,6 +21,8 @@ pub struct User {
     pub email_verified_at: Option<NaiveDateTime>,
     /// Wants emails about issues they submitted, are assigned or watch.
     pub notify_by_email: bool,
+    /// "supervisor" or "worker" (see `ROLES`); chosen by the user.
+    pub role: String,
 }
 
 impl User {
@@ -255,6 +257,17 @@ impl IssueState {
     pub fn parse(s: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|v| v.as_str() == s)
     }
+}
+
+/// User roles, as stored, with the label shown in forms. Supervisors are
+/// emailed about every new request that has no assignee.
+pub const ROLES: [(&str, &str); 2] = [
+    ("worker", "Worker: I fix things and report problems"),
+    ("supervisor", "Supervisor: email me every new unassigned request"),
+];
+
+pub fn valid_role(role: &str) -> bool {
+    ROLES.iter().any(|(r, _)| *r == role)
 }
 
 pub const PRIORITIES: [&str; 4] = ["low", "normal", "high", "urgent"];
