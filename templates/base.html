@@ -17,6 +17,7 @@
   <nav class="mainnav">
     <a href="/">Dashboard</a>
     <a href="/issues">All requests</a>
+    <a href="/schedule">Schedule</a>
     {% if n.is_admin %}<a href="/admin/users">Users</a>{% endif %}
     <a href="/profile" title="Your profile">{{ n.name }}</a>
     <form method="post" action="/logout" class="inline"><button class="linklike" type="submit">Log out</button></form>

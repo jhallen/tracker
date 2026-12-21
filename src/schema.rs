@@ -60,6 +60,23 @@ diesel::table! {
         created_at -> Timestamp,
         updated_at -> Timestamp,
         closed_at -> Nullable<Timestamp>,
+        schedule_id -> Nullable<Integer>,
+    }
+}
+
+diesel::table! {
+    maintenance_schedules (id) {
+        id -> Integer,
+        name -> Text,
+        description_html -> Text,
+        next_due -> Date,
+        period_months -> Integer,
+        due_day -> Integer,
+        created_by -> Integer,
+        updated_by -> Integer,
+        created_at -> Timestamp,
+        updated_at -> Timestamp,
+        last_generated_at -> Nullable<Timestamp>,
     }
 }
 
@@ -115,6 +132,7 @@ diesel::joinable!(comments -> users (author_id));
 diesel::joinable!(email_verifications -> users (user_id));
 diesel::joinable!(issue_watchers -> issues (issue_id));
 diesel::joinable!(issue_watchers -> users (user_id));
+diesel::joinable!(issues -> maintenance_schedules (schedule_id));
 diesel::joinable!(oauth_identities -> users (user_id));
 diesel::joinable!(password_resets -> users (user_id));
 diesel::joinable!(sessions -> users (user_id));
@@ -125,6 +143,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     email_verifications,
     issue_watchers,
     issues,
+    maintenance_schedules,
     oauth_identities,
     password_resets,
     sessions,

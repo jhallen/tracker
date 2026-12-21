@@ -6,6 +6,7 @@
 //! greenhouse-tracker make-admin <email>          grant admin rights to a user
 //! greenhouse-tracker create-user <email> <name>  create a password user (prompts on stdin)
 //! greenhouse-tracker set-password <email>        set a user's password (prompts on stdin)
+//! greenhouse-tracker run-schedule                create requests for due maintenance schedule items
 //! greenhouse-tracker test-email <address>        check the SMTP settings and send a test email
 //! ```
 
@@ -118,12 +119,26 @@ async fn main() -> anyhow::Result<()> {
             println!("Password for {email} updated; their existing sessions were logged out.");
             Ok(())
         }
+        Some("run-schedule") => {
+            // For cron jobs; the server also does this by itself.
+            let state = AppState::new(config)?;
+            let made = greenhouse_tracker::schedule::run_due(&state, greenhouse_tracker::schedule::today())
+                .await
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            if made.is_empty() {
+                println!("Nothing is due.");
+            }
+            for g in made {
+                println!("Created request #{}: {}", g.issue_id, g.title);
+            }
+            Ok(())
+        }
         Some("test-email") => {
             let to = args.get(1).ok_or_else(|| anyhow::anyhow!("usage: test-email <address>"))?;
             test_email(&config, to).await
         }
         Some(other) => anyhow::bail!(
-            "unknown command {other:?}; try serve, migrate, make-admin, create-user, set-password, test-email"
+            "unknown command {other:?}; try serve, migrate, make-admin, create-user, set-password, run-schedule, test-email"
         ),
     }
 }
@@ -145,6 +160,7 @@ async fn serve(config: Config) -> anyhow::Result<()> {
         "OAuth providers enabled: {}",
         if providers.is_empty() { "none".to_string() } else { providers.join(", ") }
     );
+    greenhouse_tracker::schedule::spawn(state.clone());
     let app = build_app(state);
     let listener = tokio::net::TcpListener::bind(&bind).await?;
     tracing::info!("listening on http://{}", listener.local_addr()?);

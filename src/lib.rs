@@ -9,6 +9,7 @@ pub mod models;
 pub mod notify;
 pub mod routes;
 pub mod sanitize;
+pub mod schedule;
 pub mod schema;
 pub mod uploads;
 pub mod views;

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Edit scheduled item · Greenhouse Maintenance{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Edit scheduled item</h1></div>
+<section class="card">
+  {% include "_schedule_form.html" %}
+  <p class="center"><a href="/schedule#s{{ id }}">Cancel</a></p>
+</section>
+{% endblock %}

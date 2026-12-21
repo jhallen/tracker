@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Maintenance schedule · Greenhouse Maintenance{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Maintenance schedule</h1>
+  <a class="btn" href="#add">+ Add item</a>
+</div>
+<p class="muted">Each item creates a maintenance request on its date, then moves the date forward by its period. Anyone can add, change or remove items.</p>
+{% if let Some(n) = notice %}<p class="alert ok">{{ n }}</p>{% endif %}
+
+{% if rows.is_empty() %}
+<p class="empty card">Nothing is scheduled yet. Add the first periodic job below.</p>
+{% else %}
+<div class="table-wrap">
+<table class="schedule">
+  <thead>
+    <tr><th>Name</th><th>Description</th><th>Next request</th><th>Period</th><th>Last request</th><th><span class="visually-hidden">Actions</span></th></tr>
+  </thead>
+  <tbody>
+  {% for r in rows %}
+    <tr id="s{{ r.id }}">
+      <td data-label="Name"><strong>{{ r.name }}</strong></td>
+      <td data-label="Description">{% if r.description_html.is_empty() %}<span class="muted">—</span>{% else %}<div class="rich clamp">{{ r.description_html|safe }}</div>{% endif %}</td>
+      <td data-label="Next request"><time datetime="{{ r.next_due_iso }}">{{ r.next_due_text }}</time></td>
+      <td data-label="Period">{{ r.period_text }}</td>
+      <td data-label="Last request">{% if let Some(i) = r.last_issue_id %}<a href="/issues/{{ i }}">#{{ i }}</a> <span class="badge state-{{ r.last_issue_state }}">{{ r.last_issue_state }}</span>{% else %}<span class="muted">none yet</span>{% endif %}</td>
+      <td class="row-actions">
+        <a class="btn small" href="/schedule/{{ r.id }}/edit">Edit</a>
+        <form method="post" action="/schedule/{{ r.id }}/delete" class="inline" data-confirm="Remove &quot;{{ r.name }}&quot; from the schedule? Requests it already created are kept.">
+          <button class="btn small danger" type="submit">Remove</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
+<section class="card" id="add">
+  <h2>Add a scheduled item</h2>
+  {% include "_schedule_form.html" %}
+</section>
+{% endblock %}

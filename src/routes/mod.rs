@@ -4,6 +4,7 @@ mod account;
 mod auth;
 mod issues;
 mod password;
+mod schedule;
 
 use axum::{
     Router,
@@ -38,6 +39,11 @@ pub fn router() -> Router<AppState> {
         .route("/issues/{id}/watch", post(issues::watch))
         .route("/issues/{id}/unwatch", post(issues::unwatch))
         .route("/attachments/{id}", get(issues::attachment))
+        // periodic maintenance schedule
+        .route("/schedule", get(schedule::list).post(schedule::add))
+        .route("/schedule/{id}", post(schedule::save))
+        .route("/schedule/{id}/edit", get(schedule::edit_form))
+        .route("/schedule/{id}/delete", post(schedule::delete))
         // account & admin
         .route("/profile", get(account::profile).post(account::update_profile))
         .route("/profile/password", post(account::change_password))

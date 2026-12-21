@@ -33,6 +33,13 @@
     target.scrollIntoView({ block: "center" });
   }
 
+  // Forms that destroy something ask first.
+  document.querySelectorAll("form[data-confirm]").forEach((f) => {
+    f.addEventListener("submit", (e) => {
+      if (!window.confirm(f.dataset.confirm)) e.preventDefault();
+    });
+  });
+
   // "Forgot your password?" carries over the email already typed.
   document.querySelectorAll("a[data-carry-email]").forEach((a) => {
     a.addEventListener("click", () => {

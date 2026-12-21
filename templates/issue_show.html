@@ -18,6 +18,7 @@
     <div><dt>Equipment code</dt><dd><a class="code" href="/issues?state=all&amp;q={{ code|urlencode }}" title="Other requests for this equipment">{{ code }}</a>
       {% if let Some(f) = issue.equipment_code_format %}<small class="muted">({{ f }})</small>{% endif %}</dd></div>
     {% endif %}
+    {% if let Some((sid, sname)) = issue.schedule %}<div><dt>Scheduled maintenance</dt><dd><a href="/schedule#s{{ sid }}">{{ sname }}</a></dd></div>{% endif %}
     {% if let Some(c) = issue.closed %}<div><dt>Closed</dt><dd><time class="ts" datetime="{{ c.iso }}">{{ c.text }}</time></dd></div>{% endif %}
   </dl>
   <div class="rich">{{ issue.description_html|safe }}</div>

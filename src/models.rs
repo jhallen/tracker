@@ -1,6 +1,6 @@
 //! Diesel models plus the small enums stored as TEXT columns.
 
-use chrono::NaiveDateTime;
+use chrono::{NaiveDate, NaiveDateTime};
 use diesel::prelude::*;
 
 use crate::schema::*;
@@ -117,6 +117,8 @@ pub struct Issue {
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
     pub closed_at: Option<NaiveDateTime>,
+    /// The maintenance schedule item that generated this issue, if any.
+    pub schedule_id: Option<i32>,
 }
 
 #[derive(Insertable)]
@@ -131,6 +133,40 @@ pub struct NewIssue {
     pub state: String,
     pub submitter_id: i32,
     pub assignee_id: Option<i32>,
+    pub created_at: NaiveDateTime,
+    pub updated_at: NaiveDateTime,
+    pub schedule_id: Option<i32>,
+}
+
+// ---------------------------------------------------------------- schedule
+
+/// A periodic maintenance item (see `schedule.rs`).
+#[derive(Queryable, Selectable, Identifiable, Debug, Clone)]
+#[diesel(table_name = maintenance_schedules)]
+pub struct ScheduleItem {
+    pub id: i32,
+    pub name: String,
+    pub description_html: String,
+    pub next_due: NaiveDate,
+    pub period_months: i32,
+    pub due_day: i32,
+    pub created_by: i32,
+    pub updated_by: i32,
+    pub created_at: NaiveDateTime,
+    pub updated_at: NaiveDateTime,
+    pub last_generated_at: Option<NaiveDateTime>,
+}
+
+#[derive(Insertable)]
+#[diesel(table_name = maintenance_schedules)]
+pub struct NewScheduleItem {
+    pub name: String,
+    pub description_html: String,
+    pub next_due: NaiveDate,
+    pub period_months: i32,
+    pub due_day: i32,
+    pub created_by: i32,
+    pub updated_by: i32,
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
 }
