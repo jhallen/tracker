@@ -17,7 +17,7 @@ use crate::{
     },
     db,
     error::AppError,
-    models::{OAuthIdentity, ROLES, User, valid_role},
+    models::{OAuthIdentity, User},
     schema::{oauth_identities, sessions, users},
     views::*,
 };
@@ -77,7 +77,7 @@ async fn profile_page(
         mail_delivers: state.mailer.delivers(),
         has_password: user.password_hash.is_some(),
         notify_by_email: user.notify_by_email,
-        roles: role_options(&user.role),
+        notify_unassigned: user.notify_unassigned,
         identities,
         linkable,
         min_password: MIN_PASSWORD_LEN,
@@ -94,8 +94,7 @@ pub async fn profile(
         "unlinked" => "Sign-in provider removed.".to_string(),
         "password" => "Password updated.".to_string(),
         "saved" => "Profile saved.".to_string(),
-        "notify-on" => "Update emails turned on.".to_string(),
-        "notify-off" => "Update emails turned off. You won't get emails about requests any more.".to_string(),
+        "notify" => "Email settings saved.".to_string(),
         "reset" => "Your password has been changed and you're logged in. Any other devices were logged out.".to_string(),
         "sent" => "Verification email sent. Check your inbox (and spam folder) and click the link.".to_string(),
         "verified" => "Your email address is already verified.".to_string(),
@@ -104,17 +103,11 @@ pub async fn profile(
     profile_page(&state, user.id, None, notice).await
 }
 
-pub fn role_options(selected: &str) -> Vec<RoleOption> {
-    ROLES
-        .iter()
-        .map(|(value, label)| RoleOption { value, label, selected: *value == selected })
-        .collect()
-}
-
 #[derive(Deserialize)]
 pub struct NotifyForm {
-    /// Checkbox: present ("on") when ticked, absent otherwise.
+    /// Checkboxes: present ("on") when ticked, absent otherwise.
     notify_by_email: Option<String>,
+    notify_unassigned: Option<String>,
 }
 
 /// Turn issue update emails on or off.
@@ -123,23 +116,22 @@ pub async fn update_notifications(
     CurrentUser(user): CurrentUser,
     Form(form): Form<NotifyForm>,
 ) -> Result<Response, AppError> {
-    let on = form.notify_by_email.is_some();
+    let updates = form.notify_by_email.is_some();
+    let unassigned = form.notify_unassigned.is_some();
     let uid = user.id;
     db::run(&state.pool, move |conn| {
         diesel::update(users::table.find(uid))
-            .set(users::notify_by_email.eq(on))
+            .set((users::notify_by_email.eq(updates), users::notify_unassigned.eq(unassigned)))
             .execute(conn)?;
         Ok(())
     })
     .await?;
-    let notice = if on { "notify-on" } else { "notify-off" };
-    Ok(Redirect::to(&format!("/profile?notice={notice}#notifications")).into_response())
+    Ok(Redirect::to("/profile?notice=notify#notifications").into_response())
 }
 
 #[derive(Deserialize)]
 pub struct ProfileForm {
     display_name: String,
-    role: Option<String>,
 }
 
 pub async fn update_profile(
@@ -151,11 +143,10 @@ pub async fn update_profile(
     if name.is_empty() || name.len() > 100 {
         return profile_page(&state, user.id, Some("Please enter a name (up to 100 characters).".into()), None).await;
     }
-    let role = form.role.filter(|r| valid_role(r)).unwrap_or_else(|| user.role.clone());
     let uid = user.id;
     db::run(&state.pool, move |conn| {
         diesel::update(users::table.find(uid))
-            .set((users::display_name.eq(name), users::role.eq(role)))
+            .set(users::display_name.eq(name))
             .execute(conn)?;
         Ok(())
     })
@@ -307,7 +298,7 @@ pub async fn admin_users(
                     is_admin: u.is_admin,
                     email_verified: u.email_verified_at.is_some(),
                     login_methods: methods.join(", "),
-                    role: u.role,
+                    notify_unassigned: u.notify_unassigned,
                     created: Ts::new(u.created_at),
                 }
             })

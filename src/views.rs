@@ -67,12 +67,6 @@ pub struct IssueRow {
     pub needs_reply: bool,
 }
 
-pub struct RoleOption {
-    pub value: &'static str,
-    pub label: &'static str,
-    pub selected: bool,
-}
-
 pub struct UserOption {
     pub id: i32,
     pub name: String,
@@ -138,7 +132,6 @@ pub struct RegisterPage {
     pub providers: Vec<ProviderButton>,
     pub min_password: usize,
     pub next: String,
-    pub roles: Vec<RoleOption>,
 }
 
 #[derive(Template)]
@@ -220,7 +213,7 @@ pub struct ProfilePage {
     pub mail_delivers: bool,
     pub has_password: bool,
     pub notify_by_email: bool,
-    pub roles: Vec<RoleOption>,
+    pub notify_unassigned: bool,
     pub identities: Vec<IdentityView>,
     pub linkable: Vec<ProviderButton>,
     pub min_password: usize,
@@ -234,7 +227,7 @@ pub struct AdminUserRow {
     pub email_verified: bool,
     pub is_self: bool,
     pub login_methods: String,
-    pub role: String,
+    pub notify_unassigned: bool,
     pub created: Ts,
 }
 

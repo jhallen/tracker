@@ -121,7 +121,7 @@ diesel::table! {
         created_at -> Timestamp,
         email_verified_at -> Nullable<Timestamp>,
         notify_by_email -> Bool,
-        role -> Text,
+        notify_unassigned -> Bool,
     }
 }
 

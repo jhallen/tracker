@@ -167,7 +167,7 @@ async fn update_emails_and_interested_parties() {
     let r = call(&app, get("/profile", Some(&erin))).await;
     assert!(r.body.contains("name=\"notify_by_email\" checked"));
     let r = call(&app, post("/profile/notifications", Some(&erin), "")).await;
-    assert_eq!(r.loc.as_deref(), Some("/profile?notice=notify-off#notifications"));
+    assert_eq!(r.loc.as_deref(), Some("/profile?notice=notify#notifications"));
     let r = call(&app, get("/profile", Some(&erin))).await;
     assert!(r.body.contains("Email notifications") && !r.body.contains("name=\"notify_by_email\" checked"));
     // Watched requests show on the dashboard and in the list filter.

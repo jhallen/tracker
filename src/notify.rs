@@ -32,8 +32,9 @@ use crate::{
 /// What happened to the issue.
 pub enum Change {
     /// A new issue. Notifies an assignee chosen at creation time, or,
-    /// when it has none, every supervisor. `scheduled` = made by the
-    /// maintenance schedule rather than typed in by `actor_id`.
+    /// when it has none, everyone who asked for unassigned-request emails.
+    /// `scheduled` = made by the maintenance schedule rather than typed in
+    /// by `actor_id`.
     Created { scheduled: bool },
     /// A message in the conversation.
     Comment {
@@ -62,7 +63,9 @@ enum Reason {
     Assignee,
     FormerAssignee,
     Watcher,
-    Supervisor,
+    /// Asked to hear about every request that needs an assignee
+    /// (`users.notify_unassigned`).
+    Unassigned,
 }
 
 impl Reason {
@@ -72,7 +75,7 @@ impl Reason {
             Reason::Assignee => "this request is assigned to you",
             Reason::FormerAssignee => "you were the assignee of this request",
             Reason::Watcher => "you are an interested party on this request",
-            Reason::Supervisor => "you are a supervisor and this new request has no assignee yet",
+            Reason::Unassigned => "you asked to be emailed about requests that have no assignee",
         }
     }
 }
@@ -152,15 +155,18 @@ async fn prepare(state: &AppState, update: IssueUpdate) -> Result<Vec<OutgoingEm
         if !created {
             add(issue.submitter_id, Reason::Submitter);
         }
-        if created && issue.assignee_id.is_none() {
-            let supervisors: Vec<i32> = users::table
-                .filter(users::role.eq("supervisor"))
-                .select(users::id)
-                .load(conn)?;
-            for id in supervisors {
-                add(id, Reason::Supervisor);
-            }
-        }
+        // The request needs someone: it is new with no assignee, or its
+        // assignee was just removed while it is still open.
+        let lost_assignee = matches!(update.change, Change::Events(_))
+            && !update.also_notify.is_empty()
+            && issue.assignee_id.is_none()
+            && issue.state != "closed";
+        let needs_assignee = (created && issue.assignee_id.is_none()) || lost_assignee;
+        let mut alert_ids: Vec<i32> = if needs_assignee {
+            users::table.filter(users::notify_unassigned.eq(true)).select(users::id).load(conn)?
+        } else {
+            Vec::new()
+        };
         if let Some(a) = issue.assignee_id {
             add(a, Reason::Assignee);
         }
@@ -178,15 +184,17 @@ async fn prepare(state: &AppState, update: IssueUpdate) -> Result<Vec<OutgoingEm
         // made by the server, so its nominal submitter is told as well.
         if !scheduled {
             who.remove(&update.actor_id);
+            alert_ids.retain(|id| *id != update.actor_id);
         }
-        if who.is_empty() {
+        if who.is_empty() && alert_ids.is_empty() {
             return Ok(Vec::new());
         }
 
         let mut ids: Vec<i32> = who.keys().copied().collect();
+        ids.extend(&alert_ids);
         ids.push(update.actor_id);
         ids.extend(issue.assignee_id);
-        type Row = (i32, String, String, bool, Option<chrono::NaiveDateTime>);
+        type Row = (i32, String, String, bool, bool, Option<chrono::NaiveDateTime>);
         let people: HashMap<i32, Row> = users::table
             .filter(users::id.eq_any(&ids))
             .select((
@@ -194,6 +202,7 @@ async fn prepare(state: &AppState, update: IssueUpdate) -> Result<Vec<OutgoingEm
                 users::email,
                 users::display_name,
                 users::notify_by_email,
+                users::notify_unassigned,
                 users::email_verified_at,
             ))
             .load::<Row>(conn)?
@@ -203,7 +212,7 @@ async fn prepare(state: &AppState, update: IssueUpdate) -> Result<Vec<OutgoingEm
         let name_of = |id: i32| people.get(&id).map(|r| r.2.clone()).unwrap_or_else(|| "Someone".into());
         let actor = name_of(update.actor_id);
 
-        let (summary, message_html, photos, headline, link) = match &update.change {
+        let (mut summary, message_html, photos, headline, link) = match &update.change {
             Change::Created { scheduled } => {
                 let (line, headline) = if *scheduled {
                     (
@@ -247,16 +256,35 @@ async fn prepare(state: &AppState, update: IssueUpdate) -> Result<Vec<OutgoingEm
                 (summary, String::new(), 0, headline, format!("{base}/issues/{}", issue.id))
             }
         };
+        if lost_assignee {
+            summary.push("The request has no assignee now.".into());
+        }
         let assignee = issue.assignee_id.map(&name_of).unwrap_or_else(|| "nobody yet".into());
 
-        let mut recipients: Vec<(i32, Reason)> = who.into_iter().collect();
-        recipients.sort();
-        let mut out = Vec::new();
-        for (id, reason) in recipients {
-            let Some((_, email, name, wants, verified)) = people.get(&id) else { continue };
-            if !*wants || verified.is_none() {
+        // Each person gets at most one email. Being involved (submitter,
+        // assignee, watcher) is governed by notify_by_email; the
+        // needs-an-assignee alert by notify_unassigned. Use whichever of
+        // the two applies and is switched on.
+        let mut ids: Vec<i32> = who.keys().copied().chain(alert_ids.iter().copied()).collect();
+        ids.sort();
+        ids.dedup();
+        let mut recipients: Vec<(i32, Reason)> = Vec::new();
+        for id in ids {
+            let Some((_, _, _, wants_updates, wants_unassigned, verified)) = people.get(&id) else { continue };
+            if verified.is_none() {
                 continue;
             }
+            let reason = match who.get(&id) {
+                Some(r) if *wants_updates => Some(*r),
+                _ if *wants_unassigned && alert_ids.contains(&id) => Some(Reason::Unassigned),
+                _ => None,
+            };
+            recipients.extend(reason.map(|r| (id, r)));
+        }
+        recipients.sort_by_key(|(id, r)| (*r, *id));
+        let mut out = Vec::new();
+        for (id, reason) in recipients {
+            let Some((_, email, name, ..)) = people.get(&id) else { continue };
             let headline = match (&update.change, reason) {
                 (Change::Created { .. }, Reason::Assignee) => format!("{actor} assigned you a new request"),
                 _ => headline.clone(),

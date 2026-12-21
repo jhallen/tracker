@@ -238,8 +238,3 @@ table.schedule td.row-actions form { display: inline; }
   table.schedule td.row-actions { text-align: left; padding-top: .5rem; }
 }
 
-/* Role choice */
-fieldset.roles { border: 1px solid var(--border); border-radius: 10px; padding: .5rem .85rem .65rem; margin: 0; }
-fieldset.roles legend { font-weight: 600; padding: 0 .3rem; }
-.radio-row { display: flex; flex-direction: row; gap: .55rem; align-items: flex-start; font-weight: 400; margin: .35rem 0; }
-.radio-row input { margin-top: .3rem; width: auto; }

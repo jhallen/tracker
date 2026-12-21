@@ -23,9 +23,10 @@ requests (broken pumps, misters, vents, heaters, lights…). It is written in Ru
   "Calibrate pH sensors every month". On each job's date the app creates a
   request for it and moves the date forward. Anyone can add, edit or
   remove jobs.
-* Each user picks a role, **worker** or **supervisor**, when signing up or
-  on their profile. Supervisors get an email about every new request that
-  has no assignee, whether a person or the maintenance schedule created it.
+* Anyone can tick **"Email me about every request that has no assignee"**
+  on their profile. They are then told about each new unassigned request
+  (typed in or from the maintenance schedule) and each request whose
+  assignee is removed.
 * Whenever a request changes, its submitter, its assignee and its
   **interested parties** get an email. The email contains a summary, the
   text of any new message, and a link to the request. Anyone can press
@@ -196,25 +197,32 @@ work on the server itself. The server logs a warning at startup when
 `BASE_URL` still points at localhost. After changing it, restart the server
 and use **Resend** to get a link with the new address.
 
-## Roles: supervisors and workers
+## Emails about requests with no assignee
 
-Everyone chooses their own role, on the sign-up page or later under
-**Your role** on the profile page. The default is worker. Roles don't
-change what anyone may do: they only decide who is told about new work.
-* **Supervisor:** gets an email for **every new request that has no
-  assignee**, whether a person submitted it or the maintenance schedule
-  generated it. The email has the description and a link, so the
-  supervisor can assign it.
-* **Worker:** gets the usual emails about requests they submitted, are
-  assigned to or watch.
+The **Email notifications** section of the profile page has two
+independent checkboxes:
 
-A request created with an assignee goes to that assignee only. A
-supervisor who submits an unassigned request isn't emailed about their
-own request, but the other supervisors are. A scheduled request goes to
-every supervisor, including the one who set up that schedule item.
-Supervisor emails follow the same rules as the others: verified address
-only, and the **Email notifications** switch on the profile turns them
-off. Admins can see everyone's role on the Users page.
+| Checkbox | Default | Emails |
+|---|---|---|
+| Email me when a request I submitted, am assigned to, or am watching is updated | on | Updates on your own, assigned and watched requests |
+| Email me about every request that has no assignee | off | Every request that needs someone to take it |
+
+The second box is for whoever hands out work. When it's ticked, you get
+an email when:
+- someone submits a request without choosing an assignee;
+- the maintenance schedule creates a request (these never have an
+  assignee);
+- a request's assignee is removed while it is still open. Closing a
+  request is not an alert.
+
+The email has the description and a link, so you can assign the request
+or take it.
+
+You're never emailed about a change you made yourself. Scheduled requests
+are the exception, because the server made them, so the person who set up
+the schedule item hears too. Emails go only to verified addresses. Anyone
+involved in a request gets a single email, not one per checkbox. Admins
+can see who has the alerts on in the Users page.
 
 ## Maintenance schedule
 

@@ -82,7 +82,7 @@ pub async fn run_due(state: &AppState, today: NaiveDate) -> Result<Vec<Generated
     let made = db::run(&state.pool, move |conn| generate_due(conn, today)).await?;
     for g in &made {
         tracing::info!("schedule item {} generated issue #{} ({})", g.schedule_id, g.issue_id, g.title);
-        // No assignee yet, so this tells the supervisors.
+        // No assignee yet, so this tells everyone with unassigned alerts on.
         notify::issue_updated(
             state,
             IssueUpdate { issue_id: g.issue_id, actor_id: g.submitter_id, also_notify: vec![], change: Change::Created { scheduled: true } },

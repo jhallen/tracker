@@ -1,4 +1,4 @@
-//! User roles and the "new unassigned request" email to supervisors.
+//! "Email me about every request that has no assignee" (users.notify_unassigned).
 
 use axum::{
     Router,
@@ -60,14 +60,13 @@ fn new_issue(cookie: &str, title: &str, assignee: Option<i32>) -> Request<Body> 
         .unwrap()
 }
 
-async fn register(app: &Router, user: &str, role: Option<&str>) -> String {
-    let role = role.map(|r| format!("&role={r}")).unwrap_or_default();
+async fn register(app: &Router, user: &str) -> String {
     let (status, _, cookie, _) = call(
         app,
         post(
             "/register",
             None,
-            &format!("email={user}%40example.com&display_name={user}&password=password123&password_confirm=password123{role}"),
+            &format!("email={user}%40example.com&display_name={user}&password=password123&password_confirm=password123"),
         ),
     )
     .await;
@@ -93,21 +92,17 @@ fn last(state: &AppState) -> OutgoingEmail {
 }
 
 #[tokio::test]
-async fn supervisors_hear_about_unassigned_requests() {
-    let dir = std::env::temp_dir().join(format!("gt-roles-{}", uuid::Uuid::new_v4()));
+async fn unassigned_alerts() {
+    let dir = std::env::temp_dir().join(format!("gt-unassigned-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let state = AppState::new(Config::for_tests(dir.join("t.db").to_string_lossy().into(), dir.join("up"))).unwrap();
     let app = build_app(state.clone());
 
-    // Choosing a role at sign-up; the default is worker.
-    let (_, _, _, body) = call(&app, Request::get("/register").header(header::HOST, "localhost").body(Body::empty()).unwrap()).await;
-    assert!(body.contains("name=\"role\" value=\"worker\" checked") && body.contains("Supervisor"));
-    let sam = register(&app, "sam", Some("supervisor")).await;
-    let sue = register(&app, "sue", None).await; // becomes a supervisor on her profile
-    let wes = register(&app, "wes", None).await; // worker
-    let vic = register(&app, "vic", Some("supervisor")).await; // supervisor who turns emails off
-    let _ = register(&app, "ned", Some("supervisor")).await; // supervisor, never verifies
-    let bad = register(&app, "eve", Some("boss")).await; // unknown role → worker
+    let sam = register(&app, "sam").await; // ticks the box (first user: admin)
+    let sue = register(&app, "sue").await; // ticks the box
+    let wes = register(&app, "wes").await; // leaves it off (the default)
+    let vic = register(&app, "vic").await; // unassigned alerts only, no other update emails
+    let ned = register(&app, "ned").await; // ticks it, never verifies
     {
         let mut c = state.pool.get().unwrap();
         diesel::update(users::table.filter(users::email.ne("ned@example.com")))
@@ -115,45 +110,74 @@ async fn supervisors_hear_about_unassigned_requests() {
             .execute(&mut c)
             .unwrap();
     }
-    let (_, loc, _, _) = call(&app, post("/profile", Some(&sue), "display_name=Sue&role=supervisor")).await;
-    assert_eq!(loc.as_deref(), Some("/profile?notice=saved"));
-    let (_, _, _, body) = call(&app, get("/profile", &sue)).await;
-    assert!(body.contains("name=\"role\" value=\"supervisor\" checked"));
-    let (_, _, _, body) = call(&app, get("/profile", &bad)).await;
-    assert!(body.contains("name=\"role\" value=\"worker\" checked"));
-    call(&app, post("/profile/notifications", Some(&vic), "")).await;
-    // A bad value on the profile keeps the current role.
-    call(&app, post("/profile", Some(&sue), "display_name=Sue&role=king")).await;
-    let (_, _, _, body) = call(&app, get("/profile", &sue)).await;
-    assert!(body.contains("name=\"role\" value=\"supervisor\" checked"));
-    // The admin (first user, sam) sees roles in the user list.
-    let (_, _, _, body) = call(&app, get("/admin/users", &sam)).await;
-    assert!(body.contains("<th>Role</th>") && body.contains("<td data-label=\"Role\">supervisor</td>"));
 
-    // A worker reports an unassigned problem: every supervisor who can
-    // receive email is told (not Vic: emails off; not Ned: unverified).
+    // The profile has both checkboxes; unassigned alerts start off.
+    let (_, _, _, body) = call(&app, get("/profile", &wes)).await;
+    assert!(body.contains("name=\"notify_by_email\" checked"));
+    assert!(body.contains("name=\"notify_unassigned\" >") && body.contains("Email me about every request that has no assignee"));
+    for who in [&sam, &sue, &ned] {
+        let (_, loc, _, _) =
+            call(&app, post("/profile/notifications", Some(who), "notify_by_email=on&notify_unassigned=on")).await;
+        assert_eq!(loc.as_deref(), Some("/profile?notice=notify#notifications"));
+    }
+    call(&app, post("/profile/notifications", Some(&vic), "notify_unassigned=on")).await;
+    let (_, _, _, body) = call(&app, get("/profile?notice=notify", &vic)).await;
+    assert!(body.contains("Email settings saved."));
+    assert!(body.contains("name=\"notify_unassigned\" checked") && !body.contains("name=\"notify_by_email\" checked"));
+    // No roles any more.
+    let (_, _, _, body) = call(&app, Request::get("/register").header(header::HOST, "localhost").body(Body::empty()).unwrap()).await;
+    assert!(!body.contains("name=\"role\""));
+    // Admins see who gets the alerts.
+    let (_, _, _, body) = call(&app, get("/admin/users", &sam)).await;
+    assert!(body.contains("<th>Unassigned alerts</th>"));
+
+    // A new request without an assignee: everyone who ticked the box and
+    // can receive email (not Ned: unverified; not Wes: box off).
     let mark = state.mailer.sent().len();
     let (status, _, _, _) = call(&app, new_issue(&wes, "Heater 2 dead", None)).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
-    assert_eq!(to_since(&state, mark), ["sam", "sue"]);
+    assert_eq!(to_since(&state, mark), ["sam", "sue", "vic"]);
     let m = last(&state);
     assert!(m.subject.contains("new request from wes"), "{}", m.subject);
     assert!(m.text.contains("It has no assignee yet."));
-    assert!(m.text.contains("because you are a supervisor and this new request has no assignee yet"));
+    assert!(m.text.contains("because you asked to be emailed about requests that have no assignee"));
 
-    // A supervisor's own report goes to the other supervisors only.
+    // Your own unassigned request doesn't email you.
     let mark = state.mailer.sent().len();
     call(&app, new_issue(&sam, "Door sticks", None)).await;
-    assert_eq!(to_since(&state, mark), ["sue"]);
+    assert_eq!(to_since(&state, mark), ["sue", "vic"]);
 
     // With an assignee chosen, only the assignee is told.
     let mark = state.mailer.sent().len();
-    call(&app, new_issue(&wes, "Lamp out", Some(id_of(&state, "sue")))).await;
+    let (_, loc, _, _) = call(&app, new_issue(&wes, "Lamp out", Some(id_of(&state, "sue")))).await;
+    let lamp = loc.unwrap();
     assert_eq!(to_since(&state, mark), ["sue"]);
     assert!(last(&state).subject.contains("assigned you a new request"));
 
-    // Scheduled requests reach every supervisor, including the one who set
-    // up the schedule item (the server made it, not her).
+    // The assignee is removed while the request is open: the alert list is
+    // told again. Sue hears once, as the former assignee; Wes as submitter.
+    let mark = state.mailer.sent().len();
+    call(&app, post(&format!("{lamp}/update"), Some(&wes), "state=assigned&assignee_id=&priority=normal")).await;
+    assert_eq!(to_since(&state, mark), ["sam", "sue", "vic"]);
+    let sams = state.mailer.sent().into_iter().skip(mark).find(|e| e.to.starts_with("sam")).unwrap();
+    assert!(sams.text.contains("wes removed assignee sue."), "{}", sams.text);
+    assert!(sams.text.contains("The request has no assignee now."));
+    assert!(sams.text.contains("because you asked to be emailed about requests that have no assignee"));
+    let sues = state.mailer.sent().into_iter().skip(mark).find(|e| e.to.starts_with("sue")).unwrap();
+    assert!(sues.text.contains("because you were the assignee"));
+
+    // Taking it, or closing a request while removing its assignee, is not
+    // an alert.
+    let mark = state.mailer.sent().len();
+    call(&app, post(&format!("{lamp}/take"), Some(&sue), "")).await;
+    assert!(!to_since(&state, mark).contains(&"sam".to_string()));
+    let mark = state.mailer.sent().len();
+    call(&app, post(&format!("{lamp}/update"), Some(&wes), "state=closed&assignee_id=&priority=normal")).await;
+    let r = to_since(&state, mark);
+    assert!(!r.contains(&"sam".to_string()) && !r.contains(&"vic".to_string()), "{r:?}");
+
+    // Scheduled requests reach everyone on the list, including the person
+    // who set up the schedule item (the server made it, not her).
     call(
         &app,
         post("/schedule", Some(&sue), "name=Check+CO2+sensors&description=Calibrate.&next_due=2031-05-01&period_months=6"),
@@ -162,16 +186,14 @@ async fn supervisors_hear_about_unassigned_requests() {
     let mark = state.mailer.sent().len();
     let made = run_due(&state, chrono::NaiveDate::from_ymd_opt(2031, 5, 1).unwrap()).await.unwrap();
     assert_eq!(made.len(), 1);
-    assert_eq!(to_since(&state, mark), ["sam", "sue"]);
+    assert_eq!(to_since(&state, mark), ["sam", "sue", "vic"]);
     let m = last(&state);
     assert!(m.subject.contains("Check CO2 sensors: new scheduled maintenance request"), "{}", m.subject);
     assert!(m.text.contains("The maintenance schedule created this request. It has no assignee yet."));
-    assert!(m.text.contains("Calibrate."));
 
-    // Later changes are not "new unassigned requests": supervisors who
-    // aren't involved don't get them.
+    // Unticking the box stops the alerts.
+    call(&app, post("/profile/notifications", Some(&sue), "notify_by_email=on")).await;
     let mark = state.mailer.sent().len();
-    let issue = format!("/issues/{}", made[0].issue_id);
-    call(&app, post(&format!("{issue}/take"), Some(&wes), "")).await;
-    assert!(!to_since(&state, mark).contains(&"sam".to_string()));
+    call(&app, new_issue(&wes, "Vent stuck", None)).await;
+    assert_eq!(to_since(&state, mark), ["sam", "vic"]);
 }

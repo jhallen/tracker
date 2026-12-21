@@ -12,12 +12,6 @@
     <label>Display name <small class="muted">(how other people see you, e.g. "Pat Smith")</small>
       <input type="text" name="display_name" value="{{ display_name }}" autocomplete="name" maxlength="100" required>
     </label>
-    <fieldset class="roles">
-    <legend>Your role <small class="muted">(you can change it any time)</small></legend>
-    {% for r in roles %}
-    <label class="radio-row"><input type="radio" name="role" value="{{ r.value }}" {% if r.selected %}checked{% endif %}> <span>{{ r.label }}</span></label>
-    {% endfor %}
-  </fieldset>
     <label>Password <small class="muted">(at least {{ min_password }} characters)</small>
       <input type="password" name="password" autocomplete="new-password" minlength="{{ min_password }}" required>
     </label>
