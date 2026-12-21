@@ -24,7 +24,7 @@ use crate::{
     },
     notify::{self, Change, IssueUpdate},
     sanitize::{clean_rich_text, is_blank_html, opt},
-    schema::{attachments, comments, issue_watchers, issues, users},
+    schema::{attachments, comments, issue_watchers, issues, maintenance_schedules, users},
     uploads,
     views::*,
 };
@@ -349,6 +349,7 @@ pub async fn create(
                         assignee_id,
                         created_at: now,
                         updated_at: now,
+                        schedule_id: None,
                     })
                     .returning(Issue::as_returning())
                     .get_result(conn)?;
@@ -367,10 +368,11 @@ pub async fn create(
     };
     match result {
         Ok(id) => {
-            // Tells an assignee chosen on the form.
+            // Tells an assignee chosen on the form, or else everyone with
+            // unassigned alerts on.
             notify::issue_updated(
                 &state,
-                IssueUpdate { issue_id: id, actor_id: uid, also_notify: vec![], change: Change::Created },
+                IssueUpdate { issue_id: id, actor_id: uid, also_notify: vec![], change: Change::Created { scheduled: false } },
             )
             .await;
             Ok(Redirect::to(&format!("/issues/{id}")).into_response())
@@ -421,6 +423,14 @@ async fn issue_page(
         people.extend(issue.assignee_id);
         let names = user_names(conn, &people)?;
         let users = user_options(conn, issue.assignee_id)?;
+        let schedule: Option<(i32, String)> = match issue.schedule_id {
+            Some(sid) => maintenance_schedules::table
+                .find(sid)
+                .select((maintenance_schedules::id, maintenance_schedules::name))
+                .first(conn)
+                .optional()?,
+            None => None,
+        };
         let watcher_ids: Vec<i32> = issue_watchers::table
             .filter(issue_watchers::issue_id.eq(id))
             .order(issue_watchers::created_at.asc())
@@ -506,6 +516,7 @@ async fn issue_page(
                 created: Ts::new(issue.created_at),
                 updated: Ts::new(issue.updated_at),
                 closed: issue.closed_at.map(Ts::new),
+                schedule,
                 title: issue.title,
                 description_html: issue.description_html,
                 location: issue.location,

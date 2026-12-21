@@ -1,0 +1,18 @@
+<form method="post" action="{{ form.action }}" class="stack schedule-form">
+  {% if let Some(e) = form.error %}<p class="alert error">{{ e }}</p>{% endif %}
+  <label>Name <small class="muted">(becomes the title of each request)</small>
+    <input type="text" name="name" value="{{ form.name }}" maxlength="200" required placeholder="e.g. Replace fan belts in house 3"></label>
+  <label for="schedule-description">Description <small class="muted">(becomes the body of each request)</small></label>
+  {% let editor_name = "description" %}
+  {% let editor_value = form.description.as_str() %}
+  {% let editor_placeholder = "What needs doing, parts, instructions…" %}
+  {% include "_editor.html" %}
+  <div class="grid2">
+    <label>Next request on
+      <input type="date" name="next_due" value="{{ form.next_due }}" required></label>
+    <label>Then every <small class="muted">(months)</small>
+      <input type="number" name="period_months" value="{{ form.period_months }}" min="1" max="120" step="1" inputmode="numeric" required></label>
+  </div>
+  <p class="muted small">Today is {{ today }}. If you pick today or an earlier date, the request is created as soon as you save.</p>
+  <div class="actions"><button class="btn primary" type="submit">{{ form.submit }}</button></div>
+</form>

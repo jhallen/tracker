@@ -104,6 +104,8 @@ pub struct IssueView {
     pub created: Ts,
     pub updated: Ts,
     pub closed: Option<Ts>,
+    /// (id, name) of the schedule item that generated this issue.
+    pub schedule: Option<(i32, String)>,
 }
 
 // ------------------------------------------------------------ pages
@@ -211,6 +213,7 @@ pub struct ProfilePage {
     pub mail_delivers: bool,
     pub has_password: bool,
     pub notify_by_email: bool,
+    pub notify_unassigned: bool,
     pub identities: Vec<IdentityView>,
     pub linkable: Vec<ProviderButton>,
     pub min_password: usize,
@@ -224,6 +227,7 @@ pub struct AdminUserRow {
     pub email_verified: bool,
     pub is_self: bool,
     pub login_methods: String,
+    pub notify_unassigned: bool,
     pub created: Ts,
 }
 
@@ -264,4 +268,52 @@ pub struct ResetPasswordPage {
     pub error: Option<String>,
     pub min_password: usize,
     pub minutes: i64,
+}
+
+// ------------------------------------------------------------ schedule
+
+pub struct ScheduleRow {
+    pub id: i32,
+    pub name: String,
+    pub description_html: String,
+    pub next_due_iso: String,
+    pub next_due_text: String,
+    pub period_months: i32,
+    pub period_text: String,
+    /// The most recent request this item generated.
+    pub last_issue_id: Option<i32>,
+    pub last_issue_state: String,
+    pub last_generated: Option<Ts>,
+    pub updated_by: String,
+    pub updated: Ts,
+}
+
+/// The add / edit form for a schedule item.
+pub struct ScheduleFormView {
+    pub action: String,
+    pub submit: &'static str,
+    pub error: Option<String>,
+    pub name: String,
+    pub description: String,
+    pub next_due: String,
+    pub period_months: String,
+}
+
+#[derive(Template)]
+#[template(path = "schedule.html")]
+pub struct SchedulePage {
+    pub nav: Option<Nav>,
+    pub rows: Vec<ScheduleRow>,
+    pub form: ScheduleFormView,
+    pub notice: Option<String>,
+    pub today: String,
+}
+
+#[derive(Template)]
+#[template(path = "schedule_edit.html")]
+pub struct ScheduleEditPage {
+    pub nav: Option<Nav>,
+    pub id: i32,
+    pub form: ScheduleFormView,
+    pub today: String,
 }

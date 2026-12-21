@@ -19,6 +19,14 @@ requests (broken pumps, misters, vents, heaters, lights…). It is written in Ru
   questions and responses, with photos if needed.
 * On a phone you can take photos with the camera and scan the barcode or QR
   code on a piece of equipment.
+* A **maintenance schedule** (menu: Schedule) lists periodic jobs, such as
+  "Calibrate pH sensors every month". On each job's date the app creates a
+  request for it and moves the date forward. Anyone can add, edit or
+  remove jobs.
+* Anyone can tick **"Email me about every request that has no assignee"**
+  on their profile. They are then told about each new unassigned request
+  (typed in or from the maintenance schedule) and each request whose
+  assignee is removed.
 * Whenever a request changes, its submitter, its assignee and its
   **interested parties** get an email. The email contains a summary, the
   text of any new message, and a link to the request. Anyone can press
@@ -189,6 +197,68 @@ work on the server itself. The server logs a warning at startup when
 `BASE_URL` still points at localhost. After changing it, restart the server
 and use **Resend** to get a link with the new address.
 
+## Emails about requests with no assignee
+
+The **Email notifications** section of the profile page has two
+independent checkboxes:
+
+| Checkbox | Default | Emails |
+|---|---|---|
+| Email me when a request I submitted, am assigned to, or am watching is updated | on | Updates on your own, assigned and watched requests |
+| Email me about every request that has no assignee | off | Every request that needs someone to take it |
+
+The second box is for whoever hands out work. When it's ticked, you get
+an email when:
+- someone submits a request without choosing an assignee;
+- the maintenance schedule creates a request (these never have an
+  assignee);
+- a request's assignee is removed while it is still open. Closing a
+  request is not an alert.
+
+The email has the description and a link, so you can assign the request
+or take it.
+
+You're never emailed about a change you made yourself. Scheduled requests
+are the exception, because the server made them, so the person who set up
+the schedule item hears too. Emails go only to verified addresses. Anyone
+involved in a request gets a single email, not one per checkbox. Admins
+can see who has the alerts on in the Users page.
+
+## Maintenance schedule
+
+Open **Schedule** in the menu. The table lists each periodic job with its
+name, description, next date, period and the last request it created. Any
+logged-in user can add, edit or remove jobs. On a phone, each row is shown
+as a card.
+
+| Field | Meaning |
+|---|---|
+| Name | The title of each request the job creates |
+| Description | The body of each request (rich text) |
+| Next request on | The date the next request is created |
+| Then every (months) | How far to move the date forward each time (1 to 120) |
+
+On the job's date, the server creates a request and moves **Next request
+on** forward by the period. The request is **unassigned** and at **normal**
+priority. Its submitter is the person who added the job, and its page
+links back to the job.
+* **When the server checks.** It checks at startup and every 10 minutes.
+  It also checks right after anyone saves the table, so choosing today (or
+  an earlier date) creates the request immediately.
+* **End-of-month dates.** A job on the 31st runs on the last day of
+  shorter months, and goes back to the 31st when the month has one.
+* **Missed dates.** If the server was off when a date passed, you get one
+  request, not one per missed period, and the next date jumps to the
+  first one after today.
+* **Removing a job.** Requests it already created are kept.
+* **Time zone.** Dates follow the server's local time zone. Set `TZ`, for
+  example `TZ=America/New_York` in the systemd unit or the environment, if
+  the server isn't in your time zone.
+
+If you'd rather drive this from cron, `greenhouse-tracker run-schedule`
+does a single check and prints what it created. The server's own check
+makes this optional.
+
 ## Update emails and interested parties
 
 Each request page has an **Interested parties** box listing who follows
@@ -347,6 +417,10 @@ cargo run -- test-email you@example.com
 
 ```bash
 cargo run -- set-password someone@example.com
+```
+
+```bash
+cargo run -- run-schedule
 ```
 
 `cargo test` runs the end-to-end tests: registration, issues, conversation,

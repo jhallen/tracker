@@ -42,6 +42,11 @@
       <span>Email me when a request I submitted, am assigned to, or am watching is updated
         <small class="muted">(new messages, state, assignee and priority changes)</small></span>
     </label>
+    <label class="notify-toggle">
+      <input type="checkbox" name="notify_unassigned" {% if notify_unassigned %}checked{% endif %}>
+      <span>Email me about every request that has no assignee
+        <small class="muted">(new unassigned requests, including ones from the maintenance schedule, and requests whose assignee was removed)</small></span>
+    </label>
     {% if !email_verified %}<p class="muted small">Update emails are only sent to verified addresses. Verify yours above to start receiving them.</p>{% endif %}
     <div class="actions"><button class="btn primary" type="submit">Save</button></div>
   </form>

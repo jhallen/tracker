@@ -62,7 +62,7 @@ img { max-width: 100%; }
 label { display: flex; flex-direction: column; gap: .3rem; font-weight: 600; }
 label small { font-weight: 400; }
 .field > label { margin-bottom: .3rem; }
-input[type=text], input[type=email], input[type=password], input[type=search], select, textarea {
+input[type=text], input[type=email], input[type=password], input[type=search], input[type=date], input[type=number], select, textarea {
   width: 100%; font: inherit; padding: .65rem .75rem; border: 1px solid var(--border); border-radius: 10px;
   background: var(--surface); color: var(--text); min-height: 44px; }
 input:focus, select:focus, textarea:focus, .editor-area:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
@@ -211,5 +211,30 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .chips { list-style: none; padding: 0; margin: .75rem 0 .25rem; display: flex; flex-wrap: wrap; gap: .4rem; }
 .chips li { background: var(--primary-soft); color: var(--primary); border-radius: 99px; padding: .15rem .7rem; font-size: .9rem; }
 .watchers p.small { margin: .5rem 0 0; }
-.notify-toggle { display: flex; gap: .6rem; align-items: flex-start; }
+.notify-toggle { display: flex; flex-direction: row; font-weight: 400; gap: .6rem; align-items: flex-start; }
 .notify-toggle input { margin-top: .3rem; width: auto; }
+
+/* Maintenance schedule */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.btn.danger { color: var(--danger); border-color: var(--danger); background: transparent; }
+.table-wrap { overflow-x: auto; margin-bottom: 1rem; }
+table.schedule { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+table.schedule th, table.schedule td { padding: .6rem .7rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+table.schedule th { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: var(--primary-soft); }
+table.schedule tr:last-child td { border-bottom: 0; }
+table.schedule tr.highlight, table.schedule tr:target { background: var(--primary-soft); }
+table.schedule td.row-actions { white-space: nowrap; text-align: right; }
+table.schedule td.row-actions form { display: inline; }
+.rich.clamp { max-height: 4.8em; overflow: hidden; font-size: .92rem; }
+.rich.clamp p { margin: 0 0 .3rem; }
+@media (max-width: 720px) {
+  /* Each row becomes a small card on phones. */
+  table.schedule, table.schedule tbody, table.schedule tr, table.schedule td { display: block; width: 100%; }
+  table.schedule { border: 0; background: transparent; }
+  table.schedule thead { display: none; }
+  table.schedule tr { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: .75rem; padding: .35rem 0; }
+  table.schedule td { border: 0; padding: .3rem .9rem; }
+  table.schedule td[data-label]::before { content: attr(data-label); display: block; font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  table.schedule td.row-actions { text-align: left; padding-top: .5rem; }
+}
+
