@@ -41,8 +41,6 @@ img { max-width: 100%; }
   .topbar { padding-left: .5rem; padding-right: .5rem; }
   .mainnav { margin-left: 0; flex: 1; flex-wrap: wrap; gap: 0; }
   .mainnav a, .mainnav .linklike { padding: .3rem .45rem; font-size: .9rem; }
-  .container { padding-bottom: 5.5rem; }
-  .hide-mobile { display: none !important; }
 }
 
 .container { max-width: 960px; margin: 0 auto; padding: 1rem; }
@@ -90,10 +88,6 @@ fieldset { border: 0; padding: 0; margin: 0; }
 .btn.small { min-height: 34px; padding: .25rem .65rem; font-size: .9rem; }
 .btn[disabled] { opacity: .6; cursor: wait; }
 .linklike { background: none; border: 0; font: inherit; cursor: pointer; }
-.fab { position: fixed; right: 1rem; bottom: calc(1rem + env(safe-area-inset-bottom)); width: 58px; height: 58px; border-radius: 50%;
-  background: var(--primary); color: var(--primary-text); font-size: 2rem; line-height: 56px; text-align: center; text-decoration: none;
-  box-shadow: 0 4px 14px rgba(0,0,0,.25); z-index: 20; }
-@media (min-width: 641px) { .fab { display: none; } }
 
 .divider { display: flex; align-items: center; gap: .75rem; color: var(--muted); margin: 1.25rem 0 .75rem; font-size: .9rem; }
 .divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }

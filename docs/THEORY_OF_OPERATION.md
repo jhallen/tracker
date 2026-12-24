@@ -297,8 +297,8 @@ rendered with `|safe`.
 
 * Layout is mobile-first (`static/app.css`). It uses CSS custom properties,
   automatic dark mode and 44 px touch targets. The dashboard and the list
-  page show a floating "+" button on phones, defined in `{% block fab %}`.
-  Other pages leave the block out so the button does not cover form buttons.
+  page have a "+ New request" button in the page heading, at the top, on
+  every screen size. There is no floating button.
 * Cards for issues come from `_issue_card.html`, which expects a loop
   variable named `i` of type `IssueRow`.
 * Askama partials that need parameters, such as `_editor.html`, get them
@@ -362,6 +362,7 @@ Done (v0.1):
 - [x] Admin user list (grant/revoke admin); CLI commands make-admin, create-user and migrate
 - [x] Diesel migrations and scripts; end-to-end tests
 - [x] v0.1.1: more prominent scan button; barcodes detected automatically in attached photos
+- [x] v0.6.2: "+ New request" button at the top of the dashboard and list on phones too (replaces the floating "+")
 - [x] v0.6.1: roles replaced by a per-user "email me about every request that has no assignee" checkbox
       (`notify_unassigned`, existing supervisors migrated to on); it also fires when an open request loses its assignee
 - [x] v0.6: self-chosen roles (worker / supervisor) for emails about new unassigned requests (replaced in v0.6.1)

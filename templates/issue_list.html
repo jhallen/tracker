@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 {% block title %}All requests · Greenhouse Maintenance{% endblock %}
-{% block fab %}<a class="fab" href="/issues/new" aria-label="New request">+</a>{% endblock %}
 {% block content %}
-<div class="page-head"><h1>All requests</h1></div>
+<div class="page-head">
+  <h1>All requests</h1>
+  <a class="btn primary" href="/issues/new">+ New request</a>
+</div>
 <form method="get" action="/issues" class="filters card">
   <div class="input-row">
     <input type="search" id="q" name="q" value="{{ q }}" placeholder="Search title, location or barcode">
